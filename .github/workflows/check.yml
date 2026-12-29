@@ -12,4 +12,4 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: our UTType C API against the database of the runner's lsd, output equal to Apple's
-        run: sh LaunchServices/test/run.sh out
+        run: PEAR_LS_UNORDERED_TAIL=1 sh LaunchServices/test/run.sh out

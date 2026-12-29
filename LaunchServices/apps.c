@@ -234,18 +234,22 @@ static uint32_t preferred(const ls_database *db, int table, CFStringRef key, uin
 	return cs_u32(h.record + 16 + 4 * 5);
 }
 
-/* the default is the newest of the applications with the identifier that won, whatever the rank of its claim (observed: several
+/* the applications of one identifier: the newest goes where the best of them was, whatever the rank of its claim (observed: several
    Xcode of one identifier on the CI runner) */
 static void newest_first(candidates *c)
 {
-	size_t best = 0;
-	for (size_t i = 1; i < c->n; i++)
-		if (cs_u32(c->v[i].b + B_IDENTIFIER) == cs_u32(c->v[0].b + B_IDENTIFIER) && version_compare(c->v[i].b + B_VERSION, c->v[best].b + B_VERSION) > 0)
-			best = i;
-	if (!best) return;
-	candidate x = c->v[best];
-	memmove(c->v + 1, c->v, best * sizeof *c->v);
-	c->v[0] = x;
+	for (size_t at = 0; at < c->n; at++) {
+		uint32_t id = cs_u32(c->v[at].b + B_IDENTIFIER);
+		size_t before = 0, best = at;
+		while (before < at && cs_u32(c->v[before].b + B_IDENTIFIER) != id) before++;
+		if (before < at) continue;
+		for (size_t i = at + 1; i < c->n; i++)
+			if (cs_u32(c->v[i].b + B_IDENTIFIER) == id && version_compare(c->v[i].b + B_VERSION, c->v[best].b + B_VERSION) > 0) best = i;
+		if (best == at) continue;
+		candidate x = c->v[best];
+		memmove(c->v + at + 1, c->v + at, (best - at) * sizeof *c->v);
+		c->v[at] = x;
+	}
 }
 
 /* the applications of the chosen identifier go before every claim */
