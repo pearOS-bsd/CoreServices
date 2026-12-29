@@ -1,0 +1,9 @@
+name: check
+on: [push, pull_request]
+jobs:
+  fsevents:
+    runs-on: macos-26-intel
+    steps:
+      - uses: actions/checkout@v4
+      - name: our FSEvents client against the runner's daemon, output equal to Apple's client
+        run: sh FSEvents/test/run.sh out || sh FSEvents/test/run.sh out

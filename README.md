@@ -2,7 +2,21 @@
 
 CoreServices pieces other than LaunchServices (which has its own repository).
 
-**Status: planned** — this repository is empty until the work starts.  It is one piece of a cache of our own for pearOS (see `docs/development/CACHE-LIBRARIES.md` in https://github.com/pearOS-bsd/docs).
+## What is here
+
+| directory | framework (install name of macOS) | state |
+|---|---|---|
+| `FSEvents/` | `CoreServices.framework/Versions/A/Frameworks/FSEvents.framework` | all 22 exports; same output as Apple's client on macOS 26.7.2 (`FSEvents/test/run.sh`, 95 result lines) |
+
+The umbrella `CoreServices` and the other sub-frameworks (AE, CarbonCore, DictionaryServices, Metadata, OSServices,
+SearchKit, SharedFileList; LaunchServices is in the repository of that name) are not built yet: a pearOS with the Mac's
+dyld shared cache uses Apple's.  Nothing here is installed in the image yet.
+
+    sh FSEvents/build.sh OUT     # macOS, or FreeBSD with the header tree of dyld/tools/sdk
+    sh FSEvents/test/run.sh      # macOS: Apple's framework and ours against the same fseventsd, diffed
+
+One test line (the accumulated flags of a renamed file) follows the daemon's timing and differs between two runs now
+and then, with Apple's library too; CI runs the comparison a second time before failing.
 
 Source: our own.
 
