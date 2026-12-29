@@ -8,12 +8,14 @@ repository LaunchServices; the framework that applications link is here.
 | directory | framework (install name of macOS) | state |
 |---|---|---|
 | `FSEvents/` | `CoreServices.framework/Versions/A/Frameworks/FSEvents.framework` | all 22 exports; same output as Apple's client on macOS 26.7.2 (`FSEvents/test/run.sh`, 95 result lines) |
+| `AE/` | `CoreServices.framework/Versions/A/Frameworks/AE.framework` | partial: the descriptor data model (descriptors, lists, records, coercions and coercion handlers, flattened data, printing), 3249 result lines equal to Apple's (`AE/test/run.sh`). No Apple Events and no delivery yet; cannot replace Apple's |
 | `LaunchServices/` | `CoreServices.framework/Versions/A/Frameworks/LaunchServices.framework` | partial: `UTType...`, lookups of applications and handlers, `LSOpen*`, the string constants, `LSASN` and application information, `LSApplicationRecord` basics; each compared with Apple's (`LaunchServices/test/run.sh`). 292 of the 481 exports other system images import. Cannot replace Apple's yet |
 
-The umbrella `CoreServices` and the other sub-frameworks (AE, CarbonCore, DictionaryServices, Metadata, OSServices,
+The umbrella `CoreServices` and the other sub-frameworks (CarbonCore, DictionaryServices, Metadata, OSServices,
 SearchKit, SharedFileList) are not built yet: a pearOS with the Mac's
 dyld shared cache uses Apple's.  Nothing here is installed in the image yet.
 
+    sh AE/test/run.sh       # macOS: Apple's AE and ours, the same calls, diffed
     sh FSEvents/build.sh OUT     # macOS, or FreeBSD with the header tree of dyld/tools/sdk
     sh LaunchServices/test/run.sh   # macOS: Apple's framework and ours over the same database, diffed
     sh FSEvents/test/run.sh      # macOS: Apple's framework and ours against the same fseventsd, diffed
@@ -25,6 +27,37 @@ Before our LaunchServices.framework can replace Apple's: the other imported expo
 functions, item information, `LSApplicationWorkspace` and the other classes, the rest of the record classes' methods), and the
 umbrella `CoreServices` (or an install step) that makes programs load it; today the image holds it aside in
 `/usr/local/lib/pear-coreservices` and nothing loads it.
+
+## What other programs import from each sub-framework
+
+Measured on macOS 26.7.2 (25G332): imports of every image of the dyld shared cache and of 3115 programs on disk
+(`dyld_info -imports`), a symbol counted for the sub-framework that exports it, the sub-framework itself excluded.
+
+| sub-framework | exports | imported symbols | importing images |
+|---|---|---|---|
+| AE | 248 | 50 | 55 |
+| CarbonCore | 1943 | 347 | 128 |
+| DictionaryServices | 141 | 56 | 3 |
+| FSEvents | 22 | 14 | 27 |
+| LaunchServices | 1242 | 411 | 343 |
+| Metadata | 1176 | 300 | 55 |
+| OSServices | 323 | 56 | 27 |
+| SearchKit | 101 | 32 | 3 |
+| SharedFileList | 173 | 87 | 19 |
+
+AE was started first: many importers, few symbols, no daemon of its own for the data model.
+
+## AE
+
+Behaviour taken from Apple's framework by observation (`AE/test/aediff.c`), including what looks like mistakes: a list
+of one item coerces as that item; a record keeps its items under any type; `true` and `fals` become `bool` in a list;
+`ushr` to text ends with a `d`; `exte` data is stored most significant byte first.
+
+Not the same as Apple's, on purpose or not yet: `AEPutDesc` past the end and `AEGetNthPtr` below 1 answer an error
+(Apple's crashes or raises); Apple prints a `ushr` number with uninitialised upper bytes (ours prints the number);
+`ucom` 0xffffffffffffffff coerced to `doub`, `sing` or `exte` is not reproduced; factored lists, `AEPutArray` and
+`AEGetArray`, the stream functions, `AEBuild...` and everything with events, sending, handlers of events and object
+accessors are missing; on arm64 `exte` is refused.
 
 Source: our own.
 
