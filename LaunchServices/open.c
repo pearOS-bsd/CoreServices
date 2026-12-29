@@ -47,13 +47,16 @@ extern void xpc_release(xpc_t);
 enum { kLSUnknownErr = -10810, kLSApplicationNotFoundErr = -10814, fnfErr = -43, paramErr = -50, procNotFound = -600 };
 enum { kLSLaunchDontSwitch = 0x200, kLSLaunchNewInstance = 0x80000, kLSRolesAll_ = -1 };
 
-/* the public structures (LSOpen.h) */
+/* the public structures (LSOpen.h, AEDataModel.h): packed to 2 bytes there, so application is at offset 12, not 16 */
+#pragma pack(push, 2)
 typedef struct { UInt8 hidden[80]; } FSRef_;
 typedef struct { UInt32 high, low; } PSN_;
 typedef struct { CFURLRef appURL; CFArrayRef itemURLs; const void *passThruParams; UInt32 launchFlags; void *asyncRefCon; } URLSpec_;
 typedef struct { const FSRef_ *appRef; CFIndex numDocs; const FSRef_ *itemRefs; const void *passThruParams; UInt32 launchFlags; void *asyncRefCon; } RefSpec_;
 typedef struct { CFIndex version; UInt32 flags; const FSRef_ *application; void *asyncLaunchRefCon; CFDictionaryRef environment; CFArrayRef argv; const void *initialEvent; } AppParameters_;
 typedef struct { UInt32 type; void *data; } AEDesc_;
+#pragma pack(pop)
+_Static_assert(__builtin_offsetof(AppParameters_, argv) == 36 && sizeof(AEDesc_) == 12 && __builtin_offsetof(URLSpec_, asyncRefCon) == 28, "LSOpen.h layout");
 
 CFURLRef LSCopyDefaultApplicationURLForURL(CFURLRef url, uint32_t roles, CFErrorRef *error);
 /* CFURL.h has these two only with CarbonCore's FSRef, which open header trees lack */

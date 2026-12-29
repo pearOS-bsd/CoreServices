@@ -15,7 +15,12 @@ static void note(NSString *s)
 @interface Probe : NSObject <NSApplicationDelegate>
 @end
 @implementation Probe
-- (void)applicationDidFinishLaunching:(NSNotification *)n { note(@"launched"); }
+- (void)applicationDidFinishLaunching:(NSNotification *)n
+{
+	NSArray<NSString *> *a = NSProcessInfo.processInfo.arguments;
+	for (NSUInteger i = 1; i < a.count; i++) note([@"argument " stringByAppendingString: a[i]]);
+	note(@"launched");
+}
 - (void)application:(NSApplication *)app openURLs:(NSArray<NSURL *> *)urls
 {
 	for (NSURL *u in urls) note([@"open " stringByAppendingString: u.isFileURL ? u.lastPathComponent : u.absoluteString]);
@@ -25,6 +30,10 @@ static void note(NSString *s)
 
 typedef OSStatus (*openurl_t)(CFURLRef, CFURLRef *);
 typedef OSStatus (*spec_t)(const LSLaunchURLSpec *, CFURLRef *);
+typedef OSStatus (*application_t)(const LSApplicationParameters *, ProcessSerialNumber *);
+
+/* by path: the process name is not what pkill matches on every system */
+static void quit_probe(void) { system("pkill -9 -f pearopenprobe.app/Contents"); sleep(2); }
 
 static void report(const char *step, OSStatus s, CFURLRef out, NSString *app)
 {
@@ -68,12 +77,19 @@ int main(int argc, char **argv)
 		out = NULL;
 		r = openurl((__bridge CFURLRef)appURL, &out);
 		report("the application, running", r, out, app);
-		system("pkill -x pearopenprobe");
-		sleep(2);
+		quit_probe();
 		out = NULL;
 		r = openurl((__bridge CFURLRef)appURL, &out);
 		report("the application, not running", r, out, app);
-		system("pkill -x pearopenprobe");
+		quit_probe();
+		application_t application = (application_t)dlsym(h, "LSOpenApplication");
+		FSRef ref;
+		if (application && CFURLGetFSRef((__bridge CFURLRef)appURL, &ref)) {
+			LSApplicationParameters params = { 0, kLSLaunchDefaults, &ref, NULL, NULL, (__bridge CFArrayRef)@[ @"--first", @"second word" ], NULL };
+			r = application(&params, NULL);
+			report("the application with arguments", r, NULL, app);
+			quit_probe();
+		}
 		out = NULL;
 		r = openurl((__bridge CFURLRef)[NSURL fileURLWithPath: [dir stringByAppendingPathComponent: @"missing"]], &out);
 		report("a missing file", r, out, app);
