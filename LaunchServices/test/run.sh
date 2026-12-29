@@ -26,3 +26,20 @@ clang -fobjc-arc -Wall -Werror -o "$O/appdiff" "$H/test/appdiff.m" -framework Fo
 total=$(wc -l <"$O/apple-apps.txt")
 if diff "$O/apple-apps.txt" "$O/ours-apps.txt" >"$O/diff-apps.txt"; then echo "SAME apps: $total lines"; else
 	echo "DIFFERENT apps: $(grep -c '^<' "$O/diff-apps.txt") of $total lines"; head -60 "$O/diff-apps.txt"; exit 1; fi
+# LSOpen*: a probe application that records the events it receives (needs a login session; opening is not possible without one)
+P="$HOME/pear-open-test/pearopenprobe.app"	# not under /tmp: a bundle there is never a handler
+mkdir -p "$P/Contents/MacOS"
+clang -fobjc-arc -Wall -Werror -Wno-deprecated-declarations -o "$P/Contents/MacOS/pearopenprobe" "$H/test/opendiff.m" -framework Cocoa
+cp "$H/test/opendiff.plist" "$P/Contents/Info.plist"
+codesign -f -s - "$P"
+lsregister=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
+"$lsregister" -f "$P"
+clang -fobjc-arc -Wall -Werror -Wno-deprecated-declarations -o "$O/opendiff" "$H/test/opendiff.m" -framework Cocoa
+pkill -x pearopenprobe || true
+"$O/opendiff" /System/Library/Frameworks/CoreServices.framework/CoreServices "$P" x >"$O/apple-open.txt" 2>"$O/apple-open.err" || { echo "apple open: exit $?"; tail -5 "$O/apple-open.err"; }
+sleep 2
+"$O/opendiff" "$O/LaunchServices-test.dylib" "$P" x >"$O/ours-open.txt" 2>"$O/ours-open.err" || { echo "ours open: exit $?"; tail -5 "$O/ours-open.err"; }
+pkill -x pearopenprobe || true
+"$lsregister" -u "$P"
+if diff "$O/apple-open.txt" "$O/ours-open.txt" >"$O/diff-open.txt"; then echo "SAME open:"; cat "$O/ours-open.txt"; else
+	echo "DIFFERENT open:"; cat "$O/diff-open.txt"; echo "--- apple"; cat "$O/apple-open.txt"; exit 1; fi
