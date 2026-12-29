@@ -37,7 +37,8 @@ static void quit_probe(void) { system("pkill -9 -f pearopenprobe.app/Contents");
 
 static void report(const char *step, OSStatus s, CFURLRef out, NSString *app)
 {
-	sleep(3);
+	const char *wait = getenv("PEAR_LS_WAIT");	/* a slow machine needs longer for a cold launch */
+	sleep(wait ? (unsigned)atoi(wait) : 3);
 	printf("%s = %d %s\n", step, (int)s, out ? [[(__bridge NSURL *)out lastPathComponent] UTF8String] : "-");
 	NSString *log = [app stringByAppendingPathExtension: @"log"];
 	printf("%s", [[NSString stringWithContentsOfFile: log encoding: NSUTF8StringEncoding error: NULL] ?: @"" UTF8String]);
