@@ -5,7 +5,9 @@
 #import <Foundation/Foundation.h>
 #import <objc/runtime.h>
 #import <objc/message.h>
+#if __has_include(<xpc/xpc.h>)
 #include <xpc/xpc.h>
+#endif
 #include <dispatch/dispatch.h>
 #include <stdlib.h>
 #import "database.h"
