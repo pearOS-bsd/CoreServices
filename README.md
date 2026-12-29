@@ -43,8 +43,10 @@ Measured on macOS 26.7.2 (the message layout is in the head comment of `AE/AEMac
   or none at all, and the sender gets `errAEPrivilegeError` (-10004). A command line tool without one takes no events,
   from either library. macOS's log calls it "no security handlers are installed". Ours does the same. Not done: the
   sandbox and entitlement checks macOS adds for sandboxed and foreign senders, `_AEGetEventSecurityHandler`, `_AERemoveEventSecurityHandler`.
-- Apple's client does not pick up a queued reply without an application's event loop, so that one direction is not
-  compared. Apple's receiver cannot send a reply holding a nested event back to the sender ("invalid port right").
+- `aeInstallRunLoopDispatcher` (what HIToolbox calls for an application) makes the caller's run loop take the events
+  and queued replies, once, in the common modes and `AppleEventReplies`. On this path macOS also asks `tccd` about
+  the sender (`kTCCServiceAppleEvents`, -1743 when not granted); ours does not yet: `tccd` of `d` has no Apple events
+  rows. Apple's receiver cannot send a reply holding a nested event back to the sender ("invalid port right").
 - On pearOS the test needs a current `darwinator.ko`; the module of the development VM from November crashed the
   receiver.
 

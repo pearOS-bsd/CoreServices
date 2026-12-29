@@ -751,3 +751,45 @@ AE_EXPORT OSStatus AEProcessMessage(mach_msg_header_t *header)
 	AEDisposeDesc(&ev);
 	return err;
 }
+
+#if __has_include(<CoreFoundation/CFMachPort.h>)
+#include <CoreFoundation/CFMachPort.h>
+#else				/* pearOS's header tree has no CFMachPort.h */
+typedef struct __CFMachPort *CFMachPortRef;
+typedef void (*CFMachPortCallBack)(CFMachPortRef, void *, CFIndex, void *);
+CFMachPortRef CFMachPortCreateWithPort(CFAllocatorRef, mach_port_t, CFMachPortCallBack, void *, Boolean *);
+CFRunLoopSourceRef CFMachPortCreateRunLoopSource(CFAllocatorRef, CFMachPortRef, CFIndex);
+#endif
+
+/*
+ * The run loop takes the events of the registered port: aeInstallRunLoopDispatcher, which HIToolbox calls for an
+ * application.  macOS 26.7.2 attaches to the run loop of the first caller, once, in the common modes and in a mode
+ * "AppleEventReplies".  macOS also asks TCC about the sender on this path; ours does not yet.
+ */
+static void dispatch_message(CFMachPortRef port, void *msg, CFIndex size, void *info)
+{
+	(void)port, (void)size, (void)info;
+	AEProcessMessage(msg);
+}
+
+static OSStatus dispatcher_status = memFullErr;
+
+static void install_dispatcher(void)
+{
+	mach_port_t p = AEGetRegisteredMachPort();
+	CFMachPortRef port = p ? CFMachPortCreateWithPort(NULL, p, dispatch_message, NULL, NULL) : NULL;
+	CFRunLoopSourceRef source = port ? CFMachPortCreateRunLoopSource(NULL, port, 0) : NULL;
+	if (!source)
+		return;
+	CFRunLoopAddSource(CFRunLoopGetCurrent(), source, kCFRunLoopCommonModes);
+	CFRunLoopAddSource(CFRunLoopGetCurrent(), source, CFSTR("AppleEventReplies"));
+	CFRelease(source);
+	dispatcher_status = noErr;
+}
+
+AE_EXPORT OSStatus aeInstallRunLoopDispatcher(void)
+{
+	static pthread_once_t once = PTHREAD_ONCE_INIT;
+	pthread_once(&once, install_dispatcher);
+	return dispatcher_status;
+}

@@ -38,15 +38,23 @@ for r in apple ours; do
 	done
 done
 bad=0
-# (Apple's client takes a queued reply from a port that only an application's event loop serves: those lines are left out)
+# The same with our receiver served by its run loop instead of reading the port itself.  (macOS's run loop dispatcher
+# asks TCC about the sender, which a test over ssh is not granted, so Apple's receiver cannot take part.)
+for s in apple ours; do
+	rm -f "$O/pid"
+	"$O/remote-ours" loop "$O/pid" >"$O/recv-loop-$s.txt" &
+	for i in 1 2 3 4 5 6 7 8 9 10; do [ -s "$O/pid" ] || sleep 1; done
+	"$O/remote-$s" send "$(cat "$O/pid")" >"$O/send-loop-$s.txt" || echo "sender failed $?"
+	wait $! || echo "our run loop receiver did not see quit"
+done
 same() {
-	grep -v '^queued-answer\|^processed' "$O/$1.txt" >"$O/a.cmp"
-	grep -v '^queued-answer\|^processed' "$O/$2.txt" >"$O/b.cmp"
+	grep -v '^processed' "$O/$1.txt" >"$O/a.cmp"
+	grep -v '^processed' "$O/$2.txt" >"$O/b.cmp"
 	if diff "$O/a.cmp" "$O/b.cmp" >"$O/$2.diff"; then echo "SAME $2: $(wc -l <"$O/$2.txt") lines"
 	else echo "DIFFERENT $2 (from $1)"; head -20 "$O/$2.diff" | cut -c1-300; bad=1; fi
 }
 # every pair must see and answer alike: the receivers install event security handlers, so Apple's takes the events too
-for p in apple-ours ours-apple ours-ours; do
+for p in apple-ours ours-apple ours-ours loop-apple loop-ours; do
 	for side in send recv; do same "$side-apple-apple" "$side-$p"; done
 done
 grep -c '^processed 0' "$O/recv-ours-apple.txt" >/dev/null || { echo "our receiver took nothing"; bad=1; }
