@@ -43,6 +43,12 @@ clang -fobjc-arc -Wall -Werror -o "$O/asndiff" "$H/test/asndiff.m" -framework Fo
 "$O/asndiff" "$O/LaunchServices-test.dylib" >"$O/ours-asn.txt" 2>"$O/ours-asn.err" || { echo "ours asn: exit $?"; tail -5 "$O/ours-asn.txt" "$O/ours-asn.err"; exit 1; }
 if diff "$O/apple-asn.txt" "$O/ours-asn.txt" >"$O/diff-asn.txt"; then echo "SAME asn: $(wc -l <"$O/apple-asn.txt") lines"; else
 	echo "DIFFERENT asn:"; cat "$O/diff-asn.txt"; exit 1; fi
+# the record classes
+clang -fobjc-arc -Wall -Werror -o "$O/recdiff" "$H/test/recdiff.m" -framework Foundation
+"$O/recdiff" /System/Library/Frameworks/CoreServices.framework/CoreServices >"$O/apple-rec.txt" 2>"$O/apple-rec.err" || { echo "apple records: exit $?"; tail -5 "$O/apple-rec.txt" "$O/apple-rec.err"; exit 1; }
+"$O/recdiff" "$O/LaunchServices-test.dylib" >"$O/ours-rec.txt" 2>"$O/ours-rec.err" || { echo "ours records: exit $?"; tail -5 "$O/ours-rec.txt" "$O/ours-rec.err"; exit 1; }
+if diff "$O/apple-rec.txt" "$O/ours-rec.txt" >"$O/diff-rec.txt"; then echo "SAME records: $(wc -l <"$O/apple-rec.txt") lines"; else
+	echo "DIFFERENT records:"; head -40 "$O/diff-rec.txt"; exit 1; fi
 # LSOpen*: a probe application that records the events it receives (needs a login session; opening is not possible without one)
 P="$HOME/pear-open-test/pearopenprobe.app"	# not under /tmp: a bundle there is never a handler
 mkdir -p "$P/Contents/MacOS"
