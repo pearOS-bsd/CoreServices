@@ -752,6 +752,15 @@ AE_EXPORT OSStatus AEProcessMessage(mach_msg_header_t *header)
 	return err;
 }
 
+#if __has_include(<CoreFoundation/CFMachPort.h>)
+#include <CoreFoundation/CFMachPort.h>
+#else				/* pearOS's header tree has no CFMachPort.h */
+typedef struct __CFMachPort *CFMachPortRef;
+typedef void (*CFMachPortCallBack)(CFMachPortRef, void *, CFIndex, void *);
+CFMachPortRef CFMachPortCreateWithPort(CFAllocatorRef, mach_port_t, CFMachPortCallBack, void *, Boolean *);
+CFRunLoopSourceRef CFMachPortCreateRunLoopSource(CFAllocatorRef, CFMachPortRef, CFIndex);
+#endif
+
 /*
  * The run loop takes the events of the registered port: aeInstallRunLoopDispatcher, which HIToolbox calls for an
  * application.  macOS 26.7.2 attaches to the run loop of the first caller, once, in the common modes and in a mode
