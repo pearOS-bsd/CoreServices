@@ -239,10 +239,7 @@ static void events(void)
 	AECreateDesc('psn ', nobody, 8, &bad);
 	deliver("badpsn", 'ssss', 'ssss', &bad, kAENoReply, 0);
 	deliver("nulltarget", 'ssss', 'ssss', NULL, kAENoReply, 0);
-	AERecord rec;
-	AECreateList(NULL, 0, true, &rec);
-	printf("send-record %d\n", (int)AESendMessage(&rec, NULL, kAENoReply, 60));
-	AEDisposeDesc(&rec);
+	/* (Apple's AESendMessage of a record reads what is not there: -1701, -600 or a crash) */
 	AEDisposeDesc(&bad);
 	AEDisposeDesc(&k);
 	AEDisposeDesc(&target);

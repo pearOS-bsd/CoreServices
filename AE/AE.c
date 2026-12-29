@@ -12,8 +12,13 @@
 #include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <time.h>
 #include <string.h>
 #include <unistd.h>
+#include <stdlib.h>
+#include <time.h>
+#include <mach/mach.h>
+#include <xpc/xpc.h>
 
 #include "AEABI.h"
 
@@ -1699,7 +1704,7 @@ static OSErr attribute(const AppleEvent *theAppleEvent, AEKeyword key, AEDesc *o
 	case 'evcl': type = typeType; v = s->evclass; break;
 	case 'evid': type = typeType; v = s->evid; break;
 	case 'rtid': type = typeSInt16; v = (uint16_t)s->rtid; n = 2; break;
-	case 'esrc': type = typeSInt16; v = s->direct ? 1 : 3; n = 2; break;	/* kAEDirectCall, kAESameProcess */
+	case 'esrc': type = typeSInt16; v = s->direct ? 1 : 3; n = 2; break;	/* kAEDirectCall, kAELocalProcess */
 	case 'timo': v = s->timo; break;
 	default: {
 		long i = key_index(s->attrs, key);
@@ -1901,26 +1906,29 @@ static int lookup_event_handler(AEEventClass c, AEEventID i, struct event_handle
 /* ---- sending -------------------------------------------------------------------------------------------------------- */
 
 /* Is the target the calling process: its process serial number, {0, kCurrentProcess}, or its process id? */
-static OSStatus target_is_self(const struct store *s)
+static int target_is_self(const struct store *s)
 {
 	long i = key_index(s->attrs, 'addr');
 	if (i < 0)
-		return errAEDescNotFound;
+		return 0;
 	const struct item *a = &s->attrs->items[i];
 	const struct store *v = a->store;
 	if (a->type == 'psn ' && v && v->size == 8) {
 		uint32_t psn[2];
 		memcpy(psn, v->data, 8);
 		if ((psn[0] == 0 && psn[1] == 2) || (psn[0] == 1 && psn[1] == (uint32_t)getpid()))
-			return noErr;
+			return 1;
 	} else if (a->type == 'kpid' && v && v->size == 4) {
 		pid_t pid;
 		memcpy(&pid, v->data, 4);
 		if (pid == getpid())
-			return noErr;
+			return 1;
 	}
-	return procNotFound;	/* delivery to another process is not implemented */
+	return 0;
 }
+
+static OSStatus send_remote(struct store *s, DescType type, const struct store *address, AppleEvent *reply, AESendMode mode,
+    long timeOutInTicks);
 
 /* Events to the calling process are handed to its handler at once, on the calling thread. */
 AE_EXPORT OSStatus AESendMessage(const AppleEvent *event_, AppleEvent *reply, AESendMode sendMode, long timeOutInTicks)
@@ -1930,14 +1938,19 @@ AE_EXPORT OSStatus AESendMessage(const AppleEvent *event_, AppleEvent *reply, AE
 	struct store *s = event(event_);
 	if (!s)
 		return errAEDescNotFound;
-	OSStatus err = target_is_self(s);
-	if (err)
-		return err;
+	long to = key_index(s->attrs, 'addr');
+	if (to < 0)
+		return errAEDescNotFound;
+	int self = target_is_self(s);
 	s->timo = (uint32_t)timeOutInTicks;
 	int32_t repq = (sendMode & 2) != 0,	/* kAEQueueReply or kAEWaitReply */ tran = 0;
 	OSErr e = set_attribute(s, 'repq', 'long', &repq, 4);
 	if (e)
 		return e;
+
+	if (!self)
+		return send_remote(s, s->attrs->items[to].type, s->attrs->items[to].store, reply, sendMode, timeOutInTicks);
+	OSStatus err;
 
 	long i = key_index(s->attrs, 'tran');
 	if (i >= 0 && s->attrs->items[i].store && s->attrs->items[i].store->size >= 4)
@@ -1967,3 +1980,5 @@ AE_EXPORT OSStatus AESendMessage(const AppleEvent *event_, AppleEvent *reply, AE
 		AEDisposeDesc(&answer);
 	return err;
 }
+
+#include "AEMach.inc"
