@@ -27,6 +27,10 @@ typedef void *OSLAccessorUPP, *OSLCompareUPP, *OSLCountUPP, *OSLDisposeTokenUPP,
     *OSLAdjustMarksUPP, *OSLGetErrDescUPP;
 typedef OSErr (*OSLAccessorProcPtr)(DescType, const AEDesc *, DescType, DescType, const AEDesc *, AEDesc *, SRefCon);
 typedef OSErr (*OSLDisposeTokenProcPtr)(AEDesc *);
+typedef struct OpaqueAEStreamRef *AEStreamRef;
+typedef struct { uint32_t fError, fErrorPos; } AEBuildError;
+typedef int8_t AEArrayType;
+typedef void AEArrayData;
 typedef OSErr (*AEEventHandlerProcPtr)(const AppleEvent *, AppleEvent *, SRefCon);
 typedef OSErr (*AECoerceDescProcPtr)(const AEDesc *, DescType, SRefCon, AEDesc *);
 typedef OSErr (*AECoercePtrProcPtr)(DescType, const void *, Size, DescType, SRefCon, AEDesc *);
