@@ -2,6 +2,7 @@
  * Each side is built against Apple's framework and against ours; all four pairs print the same lines (test/run.sh). */
 #include <CoreFoundation/CoreFoundation.h>
 #include <CoreServices/CoreServices.h>
+#include <fcntl.h>
 #include <mach/mach.h>
 #include <signal.h>
 #include <stdio.h>
@@ -207,9 +208,11 @@ int main(int argc, char **argv)
 		AEInstallEventHandler('TSTc', 'slow', (AEEventHandlerUPP)handler, (SRefCon)2, false);
 		AEInstallEventHandler('TSTc', 'quit', (AEEventHandlerUPP)handler, (SRefCon)3, false);
 		printf("port %d\n", AEGetRegisteredMachPort() != 0);
-		FILE *f = fopen(argv[2], "w");
-		fprintf(f, "%d\n", (int)getpid());
-		fclose(f);
+		char line[16];
+		int f = open(argv[2], O_WRONLY | O_CREAT | O_TRUNC, 0644), n = snprintf(line, sizeof line, "%d\n", (int)getpid());
+		if (f < 0 || write(f, line, n) != n)
+			return 1;
+		close(f);
 		pump(150);
 		return !done;
 	}

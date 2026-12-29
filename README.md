@@ -8,7 +8,7 @@ repository LaunchServices; the framework that applications link is here.
 | directory | framework (install name of macOS) | state |
 |---|---|---|
 | `FSEvents/` | `CoreServices.framework/Versions/A/Frameworks/FSEvents.framework` | all 22 exports; same output as Apple's client on macOS 26.7.2 (`FSEvents/test/run.sh`, 95 result lines) |
-| `AE/` | `CoreServices.framework/Versions/A/Frameworks/AE.framework` | partial: descriptors, lists, records, coercions, flattened data, printing, Apple Events with their attributes and flattened form, event handlers and delivery to the process itself; 3456 result lines equal to Apple's and each reads the other's flattened events (`AE/test/run.sh`). No delivery to other processes yet; cannot replace Apple's |
+| `AE/` | `CoreServices.framework/Versions/A/Frameworks/AE.framework` | partial: descriptors, lists, records, coercions, flattened data, printing, Apple Events with their attributes and flattened form, event handlers and delivery to the process itself and to others (macOS's Mach message, ports through `appleeventsd`); 3455 result lines equal to Apple's, each side reads the other's flattened events and messages, sender and receiver work with Apple's (`AE/test/run.sh`); ours to ours also on pearOS. Object accessors, arrays, streams and `AEBuild` are missing; cannot replace Apple's |
 | `LaunchServices/` | `CoreServices.framework/Versions/A/Frameworks/LaunchServices.framework` | partial: `UTType...`, lookups of applications and handlers, `LSOpen*`, the string constants, `LSASN` and application information, `LSApplicationRecord` basics; each compared with Apple's (`LaunchServices/test/run.sh`). 292 of the 481 exports other system images import. Cannot replace Apple's yet |
 
 The umbrella `CoreServices` and the other sub-frameworks (CarbonCore, DictionaryServices, Metadata, OSServices,
@@ -27,6 +27,21 @@ Before our LaunchServices.framework can replace Apple's: the other imported expo
 functions, item information, `LSApplicationWorkspace` and the other classes, the rest of the record classes' methods), and the
 umbrella `CoreServices` (or an install step) that makes programs load it; today the image holds it aside in
 `/usr/local/lib/pear-coreservices` and nothing loads it.
+
+### AE between processes
+
+Measured on macOS 26.7.2 (the message layout is in the head comment of `AE/AEMach.inc`):
+
+- An event is one Mach message: fixed block (class, id, timeout, send mode), a serialization read backwards from the
+  end, in the machine's byte order; data of 16384 bytes or more goes out of line.
+- A replying receiver of Apple's sends to the sender's **registered** port (the one `appleeventsd` knows), not to the
+  port in the message, so a sender checks in before it sends and waits there. Messages that are not the reply are put
+  back into the queue.
+- Apple's receiver refuses events from a command line tool that has no permission (`errAEPrivilegeError`, -10004), ours
+  takes every event (no privacy database yet). Apple's client does not pick up a queued reply without an application's
+  event loop, so that one direction is not compared.
+- On pearOS the test needs a current `darwinator.ko`; the module of the development VM from November crashed the
+  receiver.
 
 ## What other programs import from each sub-framework
 
@@ -56,7 +71,7 @@ of one item coerces as that item; a record keeps its items under any type; `true
 Not the same as Apple's, on purpose or not yet: `AEPutDesc` past the end and `AEGetNthPtr` below 1 answer an error
 (Apple's crashes or raises); Apple prints a `ushr` number with uninitialised upper bytes (ours prints the number);
 `ucom` 0xffffffffffffffff coerced to `doub`, `sing` or `exte` is not reproduced; factored lists, `AEPutArray` and
-`AEGetArray`, the stream functions, `AEBuild...`, delivery to another process and object accessors are missing; on arm64 `exte` is refused.
+`AEGetArray`, the stream functions, `AEBuild...`, and object accessors are missing; on arm64 `exte` is refused.
 
 Source: our own.
 

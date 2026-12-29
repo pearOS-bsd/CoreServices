@@ -18,7 +18,7 @@
 #include <stdlib.h>
 #include <time.h>
 #include <mach/mach.h>
-#include <xpc/xpc.h>
+#include "xpc.h"
 
 #include "AEABI.h"
 
