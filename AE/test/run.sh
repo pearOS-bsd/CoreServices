@@ -19,3 +19,9 @@ if nm -m "$O/aediff-ours" | grep ' _AE' | grep -v AE-test; then echo "aediff-our
 total=$(wc -l <"$O/apple.txt")
 if diff "$O/apple.txt" "$O/ours.txt" >"$O/diff.txt"; then echo "SAME: $total lines"; else
 	echo "DIFFERENT: $(grep -c '^<' "$O/diff.txt") of $total lines"; head -40 "$O/diff.txt" | cut -c1-300; exit 1; fi
+# each reads the flattened event the other wrote
+for w in apple ours; do "$O/aediff-$w" write "$O/event-$w.bin"; done
+for w in apple ours; do "$O/aediff-$w" read "$O/event-apple.bin" >"$O/$w-read-apple.txt"; "$O/aediff-$w" read "$O/event-ours.bin" >"$O/$w-read-ours.txt"; done
+for f in ours-read-apple apple-read-ours ours-read-ours; do
+	if diff "$O/apple-read-apple.txt" "$O/$f.txt"; then echo "SAME $f: $(wc -l <"$O/$f.txt") lines"; else echo "DIFFERENT $f"; exit 1; fi
+done
