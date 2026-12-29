@@ -37,6 +37,12 @@ if [ -n "${PEAR_LS_UNORDERED_TAIL:-}" ]; then
 fi
 if diff "$O/apple-apps.txt" "$O/ours-apps.txt" >"$O/diff-apps.txt"; then echo "SAME apps: $total lines"; else
 	echo "DIFFERENT apps: $(grep -c '^<' "$O/diff-apps.txt") of $total lines"; head -60 "$O/diff-apps.txt"; exit 1; fi
+# serial numbers and application information, from the launchservicesd of the session
+clang -fobjc-arc -Wall -Werror -o "$O/asndiff" "$H/test/asndiff.m" -framework Foundation
+"$O/asndiff" /System/Library/Frameworks/CoreServices.framework/CoreServices >"$O/apple-asn.txt" 2>"$O/apple-asn.err" || { echo "apple asn: exit $?"; tail -5 "$O/apple-asn.txt" "$O/apple-asn.err"; exit 1; }
+"$O/asndiff" "$O/LaunchServices-test.dylib" >"$O/ours-asn.txt" 2>"$O/ours-asn.err" || { echo "ours asn: exit $?"; tail -5 "$O/ours-asn.txt" "$O/ours-asn.err"; exit 1; }
+if diff "$O/apple-asn.txt" "$O/ours-asn.txt" >"$O/diff-asn.txt"; then echo "SAME asn: $(wc -l <"$O/apple-asn.txt") lines"; else
+	echo "DIFFERENT asn:"; cat "$O/diff-asn.txt"; exit 1; fi
 # LSOpen*: a probe application that records the events it receives (needs a login session; opening is not possible without one)
 P="$HOME/pear-open-test/pearopenprobe.app"	# not under /tmp: a bundle there is never a handler
 mkdir -p "$P/Contents/MacOS"

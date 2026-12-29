@@ -22,27 +22,7 @@
 /* PEAR_LS_DEBUG: the steps of a launch on stderr */
 #define STEP(...) do { if (getenv("PEAR_LS_DEBUG")) fprintf(stderr, "LS open: " __VA_ARGS__), fputc('\n', stderr); } while (0)
 
-/* libxpc (open header trees do not all have it) */
-typedef void *xpc_t;
-typedef void *xpc_conn_t;
-extern xpc_conn_t xpc_connection_create_mach_service(const char *, dispatch_queue_t, uint64_t);
-extern void xpc_connection_set_event_handler(xpc_conn_t, void (^)(xpc_t));
-extern void xpc_connection_resume(xpc_conn_t);
-extern xpc_t xpc_connection_send_message_with_reply_sync(xpc_conn_t, xpc_t);
-extern xpc_t xpc_dictionary_create(const char *const *, const xpc_t *, size_t);
-extern void xpc_dictionary_set_int64(xpc_t, const char *, int64_t);
-extern void xpc_dictionary_set_uint64(xpc_t, const char *, uint64_t);
-extern void xpc_dictionary_set_string(xpc_t, const char *, const char *);
-extern void xpc_dictionary_set_value(xpc_t, const char *, xpc_t);
-extern bool xpc_dictionary_get_bool(xpc_t, const char *);
-extern uint64_t xpc_dictionary_get_uint64(xpc_t, const char *);
-extern int64_t xpc_dictionary_get_int64(xpc_t, const char *);
-extern xpc_t xpc_dictionary_get_value(xpc_t, const char *);
-extern xpc_t xpc_array_create(const xpc_t *, size_t);
-extern void xpc_array_set_string(xpc_t, size_t, const char *);
-extern size_t xpc_array_get_count(xpc_t);
-extern xpc_t xpc_array_get_value(xpc_t, size_t);
-extern void xpc_release(xpc_t);
+#include "lsdclient.h"
 
 enum { kLSUnknownErr = -10810, kLSApplicationNotFoundErr = -10814, fnfErr = -43, paramErr = -50, procNotFound = -600 };
 enum { kLSLaunchDontSwitch = 0x200, kLSLaunchNewInstance = 0x80000, kLSRolesAll_ = -1 };
@@ -65,35 +45,10 @@ extern CFURLRef CFURLCreateFromFSRef(CFAllocatorRef, const struct FSRef *);
 extern Boolean CFURLGetFSRef(CFURLRef, struct FSRef *);
 
 /* ---- launchservicesd ---- */
-static xpc_t lsd_call(int64_t command, void (^fill)(xpc_t))
-{
-	static xpc_conn_t c;
-	static dispatch_once_t once;
-	dispatch_once(&once, ^{
-		c = xpc_connection_create_mach_service("com.apple.coreservices.launchservicesd", NULL, 2);
-		xpc_connection_set_event_handler(c, ^(xpc_t e) { (void)e; });
-		xpc_connection_resume(c);
-		xpc_t m = xpc_dictionary_create(NULL, NULL, 0);
-		xpc_dictionary_set_int64(m, "command", 100);
-		xpc_dictionary_set_int64(m, "session", -2);
-		xpc_dictionary_set_uint64(m, "clientversion", 0x10900000);
-		xpc_t r = xpc_connection_send_message_with_reply_sync(c, m);
-		xpc_release(m);
-		if (r) xpc_release(r);
-	});
-	xpc_t m = xpc_dictionary_create(NULL, NULL, 0);
-	xpc_dictionary_set_int64(m, "command", command);
-	xpc_dictionary_set_int64(m, "session", -2);
-	if (fill) fill(m);
-	xpc_t r = xpc_connection_send_message_with_reply_sync(c, m);
-	xpc_release(m);
-	return r;
-}
-
 /* the process of a running application of this bundle, 0 when there is none */
 static pid_t running_pid(const char *bundle)
 {
-	xpc_t r = lsd_call(331, ^(xpc_t m) { xpc_dictionary_set_string(m, "path", bundle); });
+	xpc_t r = ls_server_call(331, ^(xpc_t m) { xpc_dictionary_set_string(m, "path", bundle); });
 	uint64_t asn = 0;
 	xpc_t asns = r && xpc_dictionary_get_bool(r, "success") ? xpc_dictionary_get_value(r, "asns") : NULL;
 	if (asns && xpc_array_get_count(asns)) {
@@ -102,7 +57,7 @@ static pid_t running_pid(const char *bundle)
 	}
 	if (r) xpc_release(r);
 	if (!asn) return 0;
-	r = lsd_call(360, ^(xpc_t m) {
+	r = ls_server_call(360, ^(xpc_t m) {
 		xpc_dictionary_set_uint64(m, "asn", asn);
 		xpc_t keys = xpc_array_create(NULL, 0);
 		xpc_array_set_string(keys, (size_t)-1, "pid");
@@ -247,7 +202,7 @@ static OSStatus open_with(CFURLRef app, CFArrayRef items, const options *o, PSN_
 		else if (n || !(o->flags & kLSLaunchDontSwitch)) status = make_event(&event, pid, items) ? kLSUnknownErr : 0;
 		if (!status && event.data) status = send_event(&event, 0);
 	} else {
-		xpc_t r = lsd_call(120, NULL);
+		xpc_t r = ls_server_call(120, NULL);
 		uint64_t asn = r ? xpc_dictionary_get_uint64(r, "asn") : 0;
 		if (r) xpc_release(r);
 		STEP("asn %llx, launching", (unsigned long long)asn);
@@ -270,7 +225,7 @@ static OSStatus open_with(CFURLRef app, CFArrayRef items, const options *o, PSN_
 			}
 			STEP("hinted port %u", port);
 			if (asn_object) CFRelease(asn_object);
-			r = lsd_call(600, ^(xpc_t m) {
+			r = ls_server_call(600, ^(xpc_t m) {
 				xpc_dictionary_set_uint64(m, "pid", (uint64_t)pid);
 				xpc_dictionary_set_uint64(m, "asn", asn);
 				xpc_t i = xpc_dictionary_create(NULL, NULL, 0);
