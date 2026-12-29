@@ -8,7 +8,7 @@ repository LaunchServices; the framework that applications link is here.
 | directory | framework (install name of macOS) | state |
 |---|---|---|
 | `FSEvents/` | `CoreServices.framework/Versions/A/Frameworks/FSEvents.framework` | all 22 exports; same output as Apple's client on macOS 26.7.2 (`FSEvents/test/run.sh`, 95 result lines) |
-| `AE/` | `CoreServices.framework/Versions/A/Frameworks/AE.framework` | partial: descriptors, lists, records, coercions, flattened data, printing, Apple Events with their attributes and flattened form, event handlers and delivery to the process itself and to others (macOS's Mach message, ports through `appleeventsd`); object specifiers and resolution, AEBuild and AEStream; 3629 result lines equal to Apple's, each side reads the other's flattened events and messages, sender and receiver work with Apple's (`AE/test/run.sh`); ours to ours also on pearOS. Missing: the `@@` forms of AEBuild, `kAEIDoWhose`, interaction and security calls, a privacy check of senders; cannot replace Apple's |
+| `AE/` | `CoreServices.framework/Versions/A/Frameworks/AE.framework` | partial: descriptors, lists, records, coercions, flattened data, printing, Apple Events with their attributes and flattened form, event handlers and delivery to the process itself and to others (macOS's Mach message, ports through `appleeventsd`); object specifiers and resolution, AEBuild and AEStream; 3629 result lines equal to Apple's, each side reads the other's flattened events and messages, sender and receiver work with Apple's (`AE/test/run.sh`); ours to ours also on pearOS. Missing: the `@@` forms of AEBuild, `kAEIDoWhose`, interaction calls, the sandbox and entitlement checks of senders; cannot replace Apple's |
 | `LaunchServices/` | `CoreServices.framework/Versions/A/Frameworks/LaunchServices.framework` | partial: `UTType...`, lookups of applications and handlers, `LSOpen*`, the string constants, `LSASN` and application information, `LSApplicationRecord` basics; each compared with Apple's (`LaunchServices/test/run.sh`). 292 of the 481 exports other system images import. Cannot replace Apple's yet |
 
 The umbrella `CoreServices` and the other sub-frameworks (CarbonCore, DictionaryServices, Metadata, OSServices,
@@ -37,9 +37,14 @@ Measured on macOS 26.7.2 (the message layout is in the head comment of `AE/AEMac
 - A replying receiver of Apple's sends to the sender's **registered** port (the one `appleeventsd` knows), not to the
   port in the message, so a sender checks in before it sends and waits there. Messages that are not the reply are put
   back into the queue.
-- Apple's receiver refuses events from a command line tool that has no permission (`errAEPrivilegeError`, -10004), ours
-  takes every event (no privacy database yet). Apple's client does not pick up a queued reply without an application's
-  event loop, so that one direction is not compared.
+- A receiver takes an event of a message only through its **event security handlers**
+  (`_AEInstallEventSecurityHandler`, `...Block`; AppKit and HIToolbox install them): every handler whose class and id
+  match is asked, `(*,*)`, `(*,id)`, `(class,*)`, `(class,id)`, in the order of installation; one that answers non-zero,
+  or none at all, and the sender gets `errAEPrivilegeError` (-10004). A command line tool without one takes no events,
+  from either library. macOS's log calls it "no security handlers are installed". Ours does the same. Not done: the
+  sandbox and entitlement checks macOS adds for sandboxed and foreign senders, `_AEGetEventSecurityHandler`, `_AERemoveEventSecurityHandler`.
+- Apple's client does not pick up a queued reply without an application's event loop, so that one direction is not
+  compared. Apple's receiver cannot send a reply holding a nested event back to the sender ("invalid port right").
 - On pearOS the test needs a current `darwinator.ko`; the module of the development VM from November crashed the
   receiver.
 
@@ -72,7 +77,7 @@ Not the same as Apple's, on purpose or not yet: `AEPutDesc` past the end and `AE
 (Apple's crashes or raises); Apple prints a `ushr` number with uninitialised upper bytes (ours prints the number);
 `ucom` 0xffffffffffffffff coerced to `doub`, `sing` or `exte` is not reproduced; factored lists, the `@@` forms
 and the hexadecimal errors past the first of `AEBuild...`, `AEPutArray` of packed, handle and keyed arrays, resolving
-`whose` clauses in the library (`kAEIDoWhose`), idle and interaction calls, checking who sends an event; on arm64 `exte`
+`whose` clauses in the library (`kAEIDoWhose`), idle and interaction calls, the sandbox and entitlement checks of senders; on arm64 `exte`
 is refused. `AEGetArray` answers `paramErr`, as Apple's does.
 
 Source: our own.

@@ -45,10 +45,9 @@ same() {
 	if diff "$O/a.cmp" "$O/b.cmp" >"$O/$2.diff"; then echo "SAME $2: $(wc -l <"$O/$2.txt") lines"
 	else echo "DIFFERENT $2 (from $1)"; head -20 "$O/$2.diff" | cut -c1-300; bad=1; fi
 }
-# the same receiver must see and answer the two senders alike.  Apple's receiver refuses events from an unknown program
-# (-10004) unless it may, ours takes them, so the two receivers are not compared with each other.
-for r in apple ours; do
-	for side in send recv; do same "$side-$r-apple" "$side-$r-ours"; done
+# every pair must see and answer alike: the receivers install event security handlers, so Apple's takes the events too
+for p in apple-ours ours-apple ours-ours; do
+	for side in send recv; do same "$side-apple-apple" "$side-$p"; done
 done
 grep -c '^processed 0' "$O/recv-ours-apple.txt" >/dev/null || { echo "our receiver took nothing"; bad=1; }
 # the message itself: each framework decodes what the other sent
