@@ -10,14 +10,16 @@ repository LaunchServices; the framework that applications link is here.
 | `FSEvents/` | `CoreServices.framework/Versions/A/Frameworks/FSEvents.framework` | all 22 exports; same output as Apple's client on macOS 26.7.2 (`FSEvents/test/run.sh`, 95 result lines) |
 | `AE/` | `CoreServices.framework/Versions/A/Frameworks/AE.framework` | partial: descriptors, lists, records, coercions, flattened data, printing, Apple Events with their attributes and flattened form, event handlers and delivery to the process itself and to others (macOS's Mach message, ports through `appleeventsd`); object specifiers and resolution, AEBuild and AEStream; 3629 result lines equal to Apple's, each side reads the other's flattened events and messages, sender and receiver work with Apple's (`AE/test/run.sh`); ours to ours also on pearOS. Missing: the `@@` forms of AEBuild, `kAEIDoWhose`, interaction calls, the sandbox and entitlement checks of senders; cannot replace Apple's |
 | `LaunchServices/` | `CoreServices.framework/Versions/A/Frameworks/LaunchServices.framework` | partial: `UTType...`, lookups of applications and handlers, `LSOpen*`, the string constants, `LSASN` and application information, `LSApplicationRecord` basics; each compared with Apple's (`LaunchServices/test/run.sh`). 292 of the 481 exports other system images import. Cannot replace Apple's yet |
+| `SharedFileList/` | `CoreServices.framework/Versions/A/Frameworks/SharedFileList.framework` | the `LSSharedFileList` C functions and all exported constants (recent items, sidebar lists, servers, login items through BackgroundTaskManagement); the daemon is `sharedfilelistd` of the repository `d`. Same output as Apple's in all pairs on macOS 26.7.2 (`SharedFileList/test/run.sh`): our framework with Apple's daemon and with ours, Apple's framework with our daemon. Not there: the `SFL...` Objective-C classes apart from the wire classes, icons beyond Icon Services' file icon, alias data, authorization |
 
 The umbrella `CoreServices` and the other sub-frameworks (CarbonCore, DictionaryServices, Metadata, OSServices,
-SearchKit, SharedFileList) are not built yet: a pearOS with the Mac's
+SearchKit) are not built yet: a pearOS with the Mac's
 dyld shared cache uses Apple's.  Nothing here is installed in the image yet.
 
     sh AE/test/run.sh       # macOS: Apple's AE and ours, the same calls, diffed
     sh FSEvents/build.sh OUT     # macOS, or FreeBSD with the header tree of dyld/tools/sdk
     sh LaunchServices/test/run.sh   # macOS: Apple's framework and ours over the same database, diffed
+    sh SharedFileList/test/run.sh   # macOS: see above; needs the repository d beside this one
     sh FSEvents/test/run.sh      # macOS: Apple's framework and ours against the same fseventsd, diffed
 
 One test line (the accumulated flags of a renamed file) follows the daemon's timing and differs between two runs now
