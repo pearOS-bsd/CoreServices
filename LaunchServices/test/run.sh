@@ -19,6 +19,12 @@ sed -n 's/^S(\([A-Za-z0-9_]*\),.*/\1/p' "$H/constants.c" >"$O/constants.txt"
 total=$(wc -l <"$O/apple.txt")
 if diff "$O/apple.txt" "$O/ours.txt" >"$O/diff.txt"; then echo "SAME: $total lines"; else
 	echo "DIFFERENT: $(grep -c '^<' "$O/diff.txt") of $total lines"; head -60 "$O/diff.txt"; exit 1; fi
+# the other string constants (lsconstants.c), read the same way from both
+clang -Wall -Werror -o "$O/kdump" "$H/test/kdump.c" -framework CoreFoundation
+"$O/kdump" "$H/test/lsconstants.txt" >"$O/apple-k.txt"
+"$O/kdump" "$H/test/lsconstants.txt" "$O/LaunchServices-test.dylib" >"$O/ours-k.txt"
+if diff "$O/apple-k.txt" "$O/ours-k.txt" >"$O/diff-k.txt"; then echo "SAME constants: $(wc -l <"$O/apple-k.txt") lines"; else
+	echo "DIFFERENT constants:"; head -20 "$O/diff-k.txt"; exit 1; fi
 # the application lookups
 clang -fobjc-arc -Wall -Werror -o "$O/appdiff" "$H/test/appdiff.m" -framework Foundation
 "$O/appdiff" /System/Library/Frameworks/CoreServices.framework/CoreServices >"$O/apple-apps.txt" 2>"$O/apple-apps.err" || { echo "apple apps: exit $?"; tail -5 "$O/apple-apps.err"; exit 1; }
