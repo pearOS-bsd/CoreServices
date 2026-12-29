@@ -53,6 +53,10 @@ typedef struct { CFIndex version; UInt32 flags; const FSRef_ *application; void 
 typedef struct { UInt32 type; void *data; } AEDesc_;
 
 CFURLRef LSCopyDefaultApplicationURLForURL(CFURLRef url, uint32_t roles, CFErrorRef *error);
+/* CFURL.h has these two only with CarbonCore's FSRef, which open header trees lack */
+struct FSRef;
+extern CFURLRef CFURLCreateFromFSRef(CFAllocatorRef, const struct FSRef *);
+extern Boolean CFURLGetFSRef(CFURLRef, struct FSRef *);
 
 /* ---- launchservicesd ---- */
 static xpc_t lsd_call(int64_t command, void (^fill)(xpc_t))
@@ -362,7 +366,7 @@ EXPORT OSStatus LSOpenURLsWithRole(CFArrayRef urls, uint32_t roles, const void *
 	(void)roles; (void)parameter;
 	if (!urls) return paramErr;
 	options o = { app ? app->flags : 1, app ? app->environment : NULL, app ? app->argv : NULL, app ? app->initialEvent : NULL };
-	CFURLRef with = app && app->application ? CFURLCreateFromFSRef(NULL, (const void *)app->application) : NULL;
+	CFURLRef with = app && app->application ? CFURLCreateFromFSRef(NULL, (const struct FSRef *)app->application) : NULL;
 	OSStatus s = open_items(with, urls, &o, NULL, psns && max > 0 ? psns : NULL);
 	if (with) CFRelease(with);
 	return s;
@@ -371,7 +375,7 @@ EXPORT OSStatus LSOpenURLsWithRole(CFArrayRef urls, uint32_t roles, const void *
 EXPORT OSStatus LSOpenApplication(const AppParameters_ *app, PSN_ *psn)
 {
 	if (!app || app->version || !app->application) return paramErr;
-	CFURLRef url = CFURLCreateFromFSRef(NULL, (const void *)app->application);
+	CFURLRef url = CFURLCreateFromFSRef(NULL, (const struct FSRef *)app->application);
 	if (!url) return fnfErr;
 	options o = { app->flags, app->environment, app->argv, app->initialEvent };
 	OSStatus s = open_with(url, NULL, &o, psn);
@@ -381,13 +385,13 @@ EXPORT OSStatus LSOpenApplication(const AppParameters_ *app, PSN_ *psn)
 
 static void give_ref(OSStatus *status, CFURLRef url, FSRef_ *ref)
 {
-	if (url && ref && !CFURLGetFSRef(url, (void *)ref)) *status = fnfErr;
+	if (url && ref && !CFURLGetFSRef(url, (struct FSRef *)ref)) *status = fnfErr;
 	if (url) CFRelease(url);
 }
 
 EXPORT OSStatus LSOpenFSRef(const FSRef_ *item, FSRef_ *launched)
 {
-	CFURLRef url = item ? CFURLCreateFromFSRef(NULL, (const void *)item) : NULL, app = NULL;
+	CFURLRef url = item ? CFURLCreateFromFSRef(NULL, (const struct FSRef *)item) : NULL, app = NULL;
 	if (!url) return paramErr;
 	OSStatus s = LSOpenCFURLRef(url, &app);
 	CFRelease(url);
@@ -400,10 +404,10 @@ EXPORT OSStatus LSOpenFromRefSpec(const RefSpec_ *spec, FSRef_ *launched)
 	if (!spec) return paramErr;
 	CFMutableArrayRef items = CFArrayCreateMutable(NULL, 0, &kCFTypeArrayCallBacks);
 	for (CFIndex i = 0; i < spec->numDocs && spec->itemRefs; i++) {
-		CFURLRef u = CFURLCreateFromFSRef(NULL, (const void *)&spec->itemRefs[i]);
+		CFURLRef u = CFURLCreateFromFSRef(NULL, (const struct FSRef *)&spec->itemRefs[i]);
 		if (u) { CFArrayAppendValue(items, u); CFRelease(u); }
 	}
-	CFURLRef with = spec->appRef ? CFURLCreateFromFSRef(NULL, (const void *)spec->appRef) : NULL, app = NULL;
+	CFURLRef with = spec->appRef ? CFURLCreateFromFSRef(NULL, (const struct FSRef *)spec->appRef) : NULL, app = NULL;
 	options o = { spec->launchFlags, NULL, NULL, NULL };
 	OSStatus s = open_items(with, items, &o, &app, NULL);
 	if (with) CFRelease(with);
