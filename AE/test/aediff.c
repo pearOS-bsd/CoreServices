@@ -5,6 +5,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 #define T(c) (char)((c) >> 24), (char)((c) >> 16), (char)((c) >> 8), (char)(c)
 #define F4 "%c%c%c%c"
@@ -284,12 +285,19 @@ static void containers(void)
 	(void)c;
 }
 
-int main(void)
+#include "events.h"
+
+int main(int argc, char **argv)
 {
+	if (argc == 3 && !strcmp(argv[1], "write"))
+		return write_event(argv[2]);
+	if (argc == 3 && !strcmp(argv[1], "read"))
+		return read_event(argv[2]);
 	setvbuf(stdout, NULL, _IOLBF, 0);
 	coercions();
 	containers();
 	installed();
 	orders();
+	events();
 	return 0;
 }

@@ -19,18 +19,22 @@ typedef struct AEDesc {
 #pragma pack(pop)
 typedef AEDesc AEDescList, AERecord, AppleEvent;
 typedef void *SRefCon;
-typedef void *AECoercionHandlerUPP;
+typedef void *AECoercionHandlerUPP, *AEEventHandlerUPP;
+typedef uint32_t AEEventClass, AEEventID;
+typedef AEDesc AEAddressDesc;
+typedef int32_t AESendMode;
+typedef OSErr (*AEEventHandlerProcPtr)(const AppleEvent *, AppleEvent *, SRefCon);
 typedef OSErr (*AECoerceDescProcPtr)(const AEDesc *, DescType, SRefCon, AEDesc *);
 typedef OSErr (*AECoercePtrProcPtr)(DescType, const void *, Size, DescType, SRefCon, AEDesc *);
 
 enum {
 	paramErr = -50, memFullErr = -108,
-	errAECoercionFail = -1700, errAEDescNotFound = -1701, errAEWrongDataType = -1703, errAENotAEDesc = -1704,
+	procNotFound = -600, errAEEventNotHandled = -1708, errAECoercionFail = -1700, errAEDescNotFound = -1701, errAEWrongDataType = -1703, errAENotAEDesc = -1704,
 	errAEHandlerNotFound = -1717, errAEIllegalIndex = -1719, errAEBufferTooSmall = -1741
 };
 enum {
 	typeNull = 'null', typeWildCard = '****', typeBoolean = 'bool', typeSInt16 = 'shor', typeSInt32 = 'long',
-	typeAEList = 'list', typeAERecord = 'reco'
+	typeAEList = 'list', typeAERecord = 'reco', typeType = 'type', kAEWaitReply = 3
 };
 
 /* CarbonCore's Memory Manager */

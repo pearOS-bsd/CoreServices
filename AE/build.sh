@@ -20,7 +20,7 @@ else
 	"$LLVM/bin/clang" --target=x86_64-apple-macosx12.0 -D__DARWIN_UNIX03=1 -D__DARWIN_64_BIT_INO_T=1 \
 		-D__DARWIN_ONLY_64_BIT_INO_T=1 -D__DARWIN_ONLY_UNIX_CONFORMANCE=1 -D__DARWIN_ONLY_VERS_1050=1 \
 		-DXNU_PLATFORM_MacOSX -O2 -fvisibility=hidden -Wall -Wno-nullability-completeness -Wno-four-char-constants \
-		-Werror=implicit-function-declaration -nostdinc -isystem "$RES" -isystem "$I" -isystem "$W/sdk/stubs" \
+		-Werror=implicit-function-declaration -fblocks -nostdinc -isystem "$RES" -isystem "$I" -isystem "$W/sdk/stubs" \
 		-c "$H/AE.c" -o "$O/AE.o"
 	stub() {
 		printf -- "--- !tapi-tbd\ntbd-version:     4\ntargets:         [ x86_64-macos ]\ninstall-name:    '%s'\n" "$2" >"$O/$1.tbd"

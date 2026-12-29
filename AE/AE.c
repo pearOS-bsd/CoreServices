@@ -12,21 +12,34 @@
 #include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <time.h>
 #include <string.h>
+#include <unistd.h>
+#include <stdlib.h>
+#include <time.h>
+#include <mach/mach.h>
+#include "xpc.h"
 
 #include "AEABI.h"
 
 #define AE_EXPORT __attribute__((visibility("default")))
 
-enum { SCALAR, LIST, RECORD };
+enum { SCALAR, LIST, RECORD, EVENT };
 
 struct item;
 struct store {
 	int shape;
 	unsigned char *data;	/* SCALAR: the bytes, in host order */
 	size_t size;
-	struct item *items;	/* LIST, RECORD */
+	struct item *items;	/* LIST, RECORD; the parameters of an EVENT */
 	long count;
+	/* EVENT */
+	struct store *attrs;	/* a RECORD: the attributes that are in the flattened form, in its order */
+	AEEventClass evclass;
+	AEEventID evid;
+	int16_t rtid;
+	uint32_t timo;		/* not flattened */
+	int16_t direct;		/* handed to the sender itself, never flattened */
 };
 struct item {
 	AEKeyword key;		/* records only */
@@ -60,6 +73,7 @@ static void store_free(struct store *s)
 		return;
 	for (long i = 0; i < s->count; i++)
 		store_free(s->items[i].store);
+	store_free(s->attrs);
 	free(s->items);
 	free(s->data);
 	free(s);
@@ -70,7 +84,18 @@ static struct store *store_copy(const struct store *s)
 	if (!s)
 		return NULL;
 	struct store *c = store_new(s->shape, s->data, s->size);
-	if (!c || !s->count)
+	if (!c)
+		return c;
+	c->evclass = s->evclass;
+	c->evid = s->evid;
+	c->rtid = s->rtid;
+	c->timo = s->timo;
+	c->direct = s->direct;
+	if (s->attrs && !(c->attrs = store_copy(s->attrs))) {
+		store_free(c);
+		return NULL;
+	}
+	if (!s->count)
 		return c;
 	if (!(c->items = calloc((size_t)s->count, sizeof *c->items))) {
 		store_free(c);
@@ -232,12 +257,10 @@ static void flat_entry(struct buf *b, DescType type, const struct store *s)
 	set32(b, at, (uint32_t)(b->len - at - 4));
 }
 
-static void flat_items(struct buf *b, const struct store *s)
+static void flat_entries(struct buf *b, const struct store *s, int keys)
 {
-	put32(b, (uint32_t)s->count);
-	put32(b, 0);
 	for (long i = 0; i < s->count; i++) {
-		if (s->shape == RECORD)
+		if (keys)
 			put32(b, s->items[i].key);
 		flat_entry(b, s->items[i].type, s->items[i].store);
 		if (b->len & 1)
@@ -245,10 +268,41 @@ static void flat_items(struct buf *b, const struct store *s)
 	}
 }
 
+static void flat_items(struct buf *b, const struct store *s)
+{
+	put32(b, (uint32_t)s->count);
+	put32(b, 0);
+	flat_entries(b, s, s->shape == RECORD);
+}
+
+enum { EVENT_HEADER = 128 };
+
+static void flat_event(struct buf *b, const struct store *s)
+{
+	size_t at = b->len;
+	static const unsigned char zero[EVENT_HEADER];
+	put(b, zero, EVENT_HEADER);
+	put32(b, 'aevt');
+	put32(b, 0x00010001);
+	flat_entries(b, s->attrs, 1);
+	put32(b, ';;;;');
+	set32(b, at + 8, (uint32_t)(b->len - at));	/* where the parameters start */
+	set32(b, at + 12, 4);
+	set32(b, at + 16, (uint32_t)s->count);
+	set32(b, at + 32, s->evclass);
+	set32(b, at + 36, s->evid);
+	set32(b, at + 40, (uint16_t)s->rtid);
+	flat_entries(b, s, 1);
+}
+
 static void flat_body(struct buf *b, DescType type, const struct store *s)
 {
 	if (!s)
 		return;
+	if (s->shape == EVENT) {
+		flat_event(b, s);
+		return;
+	}
 	if (s->shape != SCALAR) {
 		flat_items(b, s);
 		return;
@@ -287,6 +341,7 @@ static uint32_t get32(const unsigned char *p)
 }
 
 static struct store *parse_body(DescType type, const unsigned char *p, size_t n, int shape, int depth);
+static int parse_entry(struct store *s, int keyed, const unsigned char *p, size_t n, size_t *off, int depth);
 
 /* count, 0, entries */
 static struct store *parse_items(const unsigned char *p, size_t n, int shape, int depth)
@@ -296,29 +351,9 @@ static struct store *parse_items(const unsigned char *p, size_t n, int shape, in
 	uint32_t count = get32(p);
 	size_t off = 8;
 	struct store *s = store_new(shape, NULL, 0);
-	for (uint32_t i = 0; s && i < count; i++) {
-		AEKeyword key = 0;
-		if (shape == RECORD) {
-			if (n - off < 4)
-				goto bad;
-			key = get32(p + off);
-			off += 4;
-		}
-		if (n < off || n - off < 8)
+	for (uint32_t i = 0; s && i < count; i++)
+		if (parse_entry(s, shape == RECORD, p, n, &off, depth))
 			goto bad;
-		DescType type = get32(p + off);
-		size_t len = get32(p + off + 4);
-		off += 8;
-		if (len > n - off)
-			goto bad;
-		int sh = type == typeAEList ? LIST : type == typeAERecord ? RECORD : SCALAR;
-		struct store *v = parse_body(type, p + off, len, sh, depth + 1);
-		if (!v && type != typeNull)
-			goto bad;
-		if (item_set(s, -1, key, type, v))
-			goto bad;
-		off += len + (len & 1);
-	}
 	if (s && off != n)
 		goto bad;
 	return s;
@@ -327,8 +362,65 @@ bad:
 	return NULL;
 }
 
+/* one "[key] type length data [pad]" entry; *off moves past it */
+static int parse_entry(struct store *s, int keyed, const unsigned char *p, size_t n, size_t *off, int depth)
+{
+	AEKeyword key = 0;
+	size_t o = *off;
+	if (keyed) {
+		if (n < o || n - o < 4)
+			return -1;
+		key = get32(p + o);
+		o += 4;
+	}
+	if (n < o || n - o < 8)
+		return -1;
+	DescType type = get32(p + o);
+	size_t len = get32(p + o + 4);
+	o += 8;
+	if (len > n - o)
+		return -1;
+	int sh = type == typeAEList ? LIST : type == typeAERecord ? RECORD : SCALAR;
+	struct store *v = parse_body(type, p + o, len, sh, depth + 1);
+	if (!v && type != typeNull)
+		return -1;
+	if (item_set(s, -1, key, type, v))
+		return -1;
+	*off = o + len + (len & 1);
+	return 0;
+}
+
+static struct store *parse_event(const unsigned char *p, size_t n, int depth)
+{
+	if (n < EVENT_HEADER + 12 || depth > 64 || get32(p + EVENT_HEADER) != 'aevt' || get32(p + EVENT_HEADER + 4) != 0x00010001)
+		return NULL;
+	struct store *s = store_new(EVENT, NULL, 0);
+	if (!s || !(s->attrs = store_new(RECORD, NULL, 0)))
+		goto bad;
+	uint32_t count = get32(p + 16);
+	s->evclass = get32(p + 32);
+	s->evid = get32(p + 36);
+	s->rtid = (int16_t)get32(p + 40);
+	size_t off = EVENT_HEADER + 8;
+	while (n - off >= 4 && get32(p + off) != ';;;;')
+		if (parse_entry(s->attrs, 1, p, n, &off, depth) || off > n)
+			goto bad;
+	if (n - off < 4)
+		goto bad;
+	off += 4;
+	for (uint32_t i = 0; i < count; i++)
+		if (parse_entry(s, 1, p, n, &off, depth))
+			goto bad;
+	return s;
+bad:
+	store_free(s);
+	return NULL;
+}
+
 static struct store *parse_body(DescType type, const unsigned char *p, size_t n, int shape, int depth)
 {
+	if (type == 'aevt')
+		return parse_event(p, n, depth);
 	if (shape != SCALAR)
 		return parse_items(p, n, shape, depth);
 	if (type == typeNull && !n)
@@ -368,7 +460,7 @@ static OSStatus unflatten(const unsigned char *p, size_t len, AEDesc *out)
 	} else {
 		s = parse_body(type, body, n, SCALAR, 0);
 		if (!s && type != typeNull)
-			return memFullErr;
+			return type == 'aevt' ? paramErr : memFullErr;
 		if (type == 'obj ' && s->shape != RECORD) {	/* an object specifier has to be a record */
 			store_free(s);
 			return errAECoercionFail;
@@ -827,6 +919,18 @@ static OSErr coerce(DescType from, const struct store *s, DescType to, AEDesc *o
 		set_desc(out, to, l);
 		return noErr;
 	}
+	if (s && s->shape == EVENT) {
+		if (to != typeAERecord)
+			return errAECoercionFail;
+		struct store *c = store_copy(s);
+		if (!c)
+			return memFullErr;
+		c->shape = RECORD;
+		store_free(c->attrs);
+		c->attrs = NULL;
+		set_desc(out, to, c);
+		return noErr;
+	}
 	if (s && s->shape == RECORD) {
 		struct store *c = store_copy(s);
 		if (!c)
@@ -915,7 +1019,7 @@ AE_EXPORT OSErr AEReplaceDescData(DescType typeCode, const void *dataPtr, Size d
 
 AE_EXPORT Boolean AECheckIsRecord(const AEDesc *theDesc)
 {
-	return theDesc && st(theDesc) && st(theDesc)->shape == RECORD;
+	return theDesc && st(theDesc) && (st(theDesc)->shape == RECORD || st(theDesc)->shape == EVENT);
 }
 
 AE_EXPORT OSErr AECoerceDesc(const AEDesc *theAEDesc, DescType toType, AEDesc *result)
@@ -1063,7 +1167,7 @@ AE_EXPORT OSErr AEGetNthDesc(const AEDescList *theAEDescList, long index, DescTy
 	if (!it)
 		return e;
 	if (theAEKeyword)
-		*theAEKeyword = st(theAEDescList)->shape == RECORD ? it->key : typeWildCard;
+		*theAEKeyword = st(theAEDescList)->shape != LIST ? it->key : typeWildCard;
 	return coerce(it->type, it->store, desiredType, result);
 }
 
@@ -1097,7 +1201,7 @@ AE_EXPORT OSErr AEGetNthPtr(const AEDescList *theAEDescList, long index, DescTyp
 	if (!it)
 		return e;
 	if (theAEKeyword)
-		*theAEKeyword = st(theAEDescList)->shape == RECORD ? it->key : typeWildCard;
+		*theAEKeyword = st(theAEDescList)->shape != LIST ? it->key : typeWildCard;
 	return copy_out(it->type, it->store, desiredType, typeCode, dataPtr, maximumSize, actualSize);
 }
 
@@ -1139,7 +1243,7 @@ AE_EXPORT OSErr AEDeleteItem(AEDescList *theAEDescList, long index)
 static struct store *record(const AERecord *r)
 {
 	struct store *s = st(r);
-	return s && s->shape == RECORD ? s : NULL;
+	return s && (s->shape == RECORD || s->shape == EVENT) ? s : NULL;
 }
 
 /* The ...ParamDesc names are the same functions for records and (when they come) Apple Events. */
@@ -1270,17 +1374,35 @@ static void add_code(struct buf *b, uint32_t v)
 
 static OSStatus print(struct buf *b, DescType type, const struct store *s);
 
+/* the attributes that printing an event leaves out */
+static int quiet_attribute(AEKeyword k)
+{
+	switch (k) {
+	case 'tran': case 'rtid': case 'addr': case 'optk': case 'timo': case 'inte': case 'esrc': case 'repq': case 'from':
+	case 'frec': case 'tbsc': case 'remo':
+		return 1;
+	}
+	return 0;
+}
+
 static OSStatus print_record(struct buf *b, const struct store *s)
 {
 	add(b, "{ ");
-	for (long i = 0; i < s->count; i++) {
-		add(b, i ? ", '" : "'");
-		add_code(b, s->items[i].key);
-		add(b, "':");
-		OSStatus e = print(b, s->items[i].type, s->items[i].store);
-		if (e)
-			return e;
-	}
+	const struct store *part[2] = { s, s->attrs };
+	int any = 0;
+	for (int p = 0; p < 2; p++)
+		for (long i = 0; part[p] && i < part[p]->count; i++) {
+			const struct item *it = &part[p]->items[i];
+			if (p && quiet_attribute(it->key))
+				continue;
+			add(b, any++ ? ", " : "");
+			add(b, p ? "&'" : "'");
+			add_code(b, it->key);
+			add(b, "':");
+			OSStatus e = print(b, it->type, it->store);
+			if (e)
+				return e;
+		}
 	add(b, " }");
 	return noErr;
 }
@@ -1324,6 +1446,14 @@ static OSStatus print(struct buf *b, DescType type, const struct store *s)
 		}
 		add(b, " ]");
 		return noErr;
+	}
+	if (s && s->shape == EVENT) {
+		add(b, "'");
+		add_code(b, s->evclass);
+		add(b, "'\\'");
+		add_code(b, s->evid);
+		add(b, "'");
+		return print_record(b, s);
 	}
 	if (s && s->shape == RECORD && !prints_data(type)) {
 		if (type != typeAERecord)
@@ -1480,3 +1610,375 @@ AE_EXPORT OSStatus AEPrintDescToHandle(const AEDesc *desc, Handle *result)
 	free(b.p);
 	return e;
 }
+
+/* ---- Apple Events ------------------------------------------------------------------------------------------------- */
+
+static struct store *event(const AppleEvent *e)
+{
+	struct store *s = st(e);
+	return s && s->shape == EVENT ? s : NULL;
+}
+
+/* appends an attribute or replaces the one of this keyword; a new one of the application's goes before 'tran' */
+static OSErr set_attribute(struct store *s, AEKeyword key, DescType type, const void *p, size_t n)
+{
+	struct store *a = s->attrs, *v = store_new(SCALAR, p, n);
+	if (!v)
+		return memFullErr;
+	long i = key_index(a, key), tran = key_index(a, 'tran');
+	if (i >= 0 || tran < 0)
+		return item_set(a, i, key, type, v);
+	OSErr e = item_set(a, -1, key, type, v);
+	if (e)
+		return e;
+	struct item it = a->items[a->count - 1];
+	memmove(a->items + tran + 1, a->items + tran, (size_t)(a->count - 1 - tran) * sizeof it);
+	a->items[tran] = it;
+	return noErr;
+}
+
+static int16_t next_return_id(void)
+{
+	static int16_t last;
+	pthread_mutex_lock(&handlers_lock);
+	if (!last)
+		last = (int16_t)(getpid() * 31);
+	do
+		last++;
+	while (last == 0 || last == -1);
+	int16_t r = last;
+	pthread_mutex_unlock(&handlers_lock);
+	return r;
+}
+
+AE_EXPORT OSErr AECreateAppleEvent(AEEventClass theAEEventClass, AEEventID theAEEventID, const AEAddressDesc *target,
+    int16_t returnID, int32_t transactionID, AppleEvent *result)
+{
+	if (!result)
+		return paramErr;
+	set_null(result);
+	struct store *s = store_new(EVENT, NULL, 0);
+	if (!s || !(s->attrs = store_new(RECORD, NULL, 0))) {
+		store_free(s);
+		return memFullErr;
+	}
+	s->evclass = theAEEventClass;
+	s->evid = theAEEventID;
+	s->rtid = returnID == -1 ? next_return_id() : returnID;
+	const uint32_t none[2] = { 0, 0 }, psn[2] = { 1, (uint32_t)getpid() };
+	int32_t interaction = 0x70, zero = 0;
+	OSErr e = set_attribute(s, 'tran', 'long', &transactionID, 4);
+	if (!e && target && st(target)) {
+		struct store *a = store_copy(st(target));
+		e = a ? item_set(s->attrs, -1, 'addr', target->descriptorType, a) : memFullErr;
+	}
+	/* 'tbsc' and 'remo' are of Apple's own; 'tbsc' is there twice */
+	static const AEKeyword keys[] = { 'tbsc', 'inte', 'repq', 'tbsc', 'remo', 'from', 'frec' };
+	for (int i = 0; !e && i < 7; i++) {
+		int is_psn = keys[i] == 'tbsc' || keys[i] == 'from';
+		struct store *v = store_new(SCALAR, is_psn ? (const void *)(keys[i] == 'from' ? psn : none) :
+		    keys[i] == 'inte' ? (const void *)&interaction : (const void *)&zero, is_psn ? 8 : 4);
+		e = v ? item_set(s->attrs, -1, keys[i], is_psn ? 'psn ' : 'long', v) : memFullErr;
+	}
+	if (e) {
+		store_free(s);
+		return e;
+	}
+	set_desc(result, 'aevt', s);
+	return noErr;
+}
+
+/* The attribute as a descriptor that borrows nothing: the caller disposes of it. */
+static OSErr attribute(const AppleEvent *theAppleEvent, AEKeyword key, AEDesc *out)
+{
+	set_null(out);
+	struct store *s = st(theAppleEvent);
+	if (!s || s->shape == SCALAR || s->shape == LIST)
+		return errAENotAEDesc;
+	if (s->shape != EVENT)
+		return paramErr;
+	DescType type = 'long';
+	uint32_t v = 0;
+	size_t n = 4;
+	switch (key) {
+	case 'evcl': type = typeType; v = s->evclass; break;
+	case 'evid': type = typeType; v = s->evid; break;
+	case 'rtid': type = typeSInt16; v = (uint16_t)s->rtid; n = 2; break;
+	case 'esrc': type = typeSInt16; v = s->direct ? 1 : 3; n = 2; break;	/* kAEDirectCall, kAELocalProcess */
+	case 'timo': v = s->timo; break;
+	default: {
+		long i = key_index(s->attrs, key);
+		if (i < 0)
+			return errAEDescNotFound;
+		struct store *c = store_copy(s->attrs->items[i].store);
+		if (s->attrs->items[i].store && !c)
+			return memFullErr;
+		set_desc(out, s->attrs->items[i].type, c);
+		return noErr;
+	}
+	}
+	return make(out, type, &v, n);
+}
+
+AE_EXPORT OSErr AEGetAttributeDesc(const AppleEvent *theAppleEvent, AEKeyword theAEKeyword, DescType desiredType,
+    AEDesc *result)
+{
+	AEDesc a;
+	set_null(result);
+	OSErr e = attribute(theAppleEvent, theAEKeyword, &a);
+	if (e)
+		return e;
+	e = coerce(a.descriptorType, st(&a), desiredType, result);
+	AEDisposeDesc(&a);
+	return e;
+}
+
+AE_EXPORT OSErr AEGetAttributePtr(const AppleEvent *theAppleEvent, AEKeyword theAEKeyword, DescType desiredType,
+    DescType *typeCode, void *dataPtr, Size maximumSize, Size *actualSize)
+{
+	AEDesc a;
+	OSErr e = attribute(theAppleEvent, theAEKeyword, &a);
+	if (e)
+		return e;
+	e = copy_out(a.descriptorType, st(&a), desiredType, typeCode, dataPtr, maximumSize, actualSize);
+	AEDisposeDesc(&a);
+	return e;
+}
+
+AE_EXPORT OSErr AESizeOfAttribute(const AppleEvent *theAppleEvent, AEKeyword theAEKeyword, DescType *typeCode, Size *dataSize)
+{
+	AEDesc a;
+	OSErr e = attribute(theAppleEvent, theAEKeyword, &a);
+	if (e)
+		return e;
+	struct item it = { 0, a.descriptorType, st(&a) };
+	size_of(&it, typeCode, dataSize);
+	AEDisposeDesc(&a);
+	return noErr;
+}
+
+AE_EXPORT OSErr AEPutAttributeDesc(AppleEvent *theAppleEvent, AEKeyword theAEKeyword, const AEDesc *theAEDesc)
+{
+	struct store *s = st(theAppleEvent);
+	if (!s || s->shape == SCALAR || s->shape == LIST || !theAEDesc)
+		return errAENotAEDesc;
+	if (s->shape != EVENT)
+		return paramErr;
+	switch (theAEKeyword) {
+	case 'evcl': case 'evid': case 'from':	/* cannot be changed */
+		return errAECoercionFail;
+	case 'esrc':		/* accepted and ignored */
+		return noErr;
+	case 'rtid': case 'timo': {
+		AEDesc n;
+		OSErr e = AECoerceDesc(theAEDesc, theAEKeyword == 'rtid' ? typeSInt16 : typeSInt32, &n);
+		if (e)
+			return e;
+		uint32_t v = 0;
+		AEGetDescData(&n, &v, theAEKeyword == 'rtid' ? 2 : 4);
+		AEDisposeDesc(&n);
+		if (theAEKeyword == 'rtid')
+			s->rtid = (int16_t)v;
+		else
+			s->timo = v;
+		return noErr;
+	}
+	}
+	struct store *v = store_copy(st(theAEDesc));
+	if (st(theAEDesc) && !v)
+		return memFullErr;
+	long i = key_index(s->attrs, theAEKeyword);
+	if (i >= 0)
+		return item_set(s->attrs, i, theAEKeyword, theAEDesc->descriptorType, v);
+	long tran = key_index(s->attrs, 'tran');
+	OSErr e = item_set(s->attrs, -1, theAEKeyword, theAEDesc->descriptorType, v);
+	if (e || tran < 0)
+		return e;
+	struct item it = s->attrs->items[s->attrs->count - 1];
+	memmove(s->attrs->items + tran + 1, s->attrs->items + tran, (size_t)(s->attrs->count - 1 - tran) * sizeof it);
+	s->attrs->items[tran] = it;
+	return noErr;
+}
+
+AE_EXPORT OSErr AEPutAttributePtr(AppleEvent *theAppleEvent, AEKeyword theAEKeyword, DescType typeCode, const void *dataPtr,
+    Size dataSize)
+{
+	AEDesc d;
+	OSErr e = AECreateDesc(typeCode, dataPtr, dataSize, &d);
+	if (e)
+		return e;
+	e = AEPutAttributeDesc(theAppleEvent, theAEKeyword, &d);
+	AEDisposeDesc(&d);
+	return e;
+}
+
+/* ---- event handlers ------------------------------------------------------------------------------------------------- */
+
+struct event_handler {
+	struct event_handler *next;
+	AEEventClass evclass;
+	AEEventID evid;
+	AEEventHandlerUPP proc;
+	SRefCon refcon;
+	Boolean system, removed;	/* a removed entry stays: removing it again is no error */
+};
+static struct event_handler *event_handlers;
+
+static struct event_handler *find_event_handler(AEEventClass c, AEEventID i, Boolean system)
+{
+	struct event_handler *h = event_handlers;
+	while (h && !(h->evclass == c && h->evid == i && h->system == system))
+		h = h->next;
+	return h;
+}
+
+AE_EXPORT OSErr AEInstallEventHandler(AEEventClass theAEEventClass, AEEventID theAEEventID, AEEventHandlerUPP handler,
+    SRefCon handlerRefcon, Boolean isSysHandler)
+{
+	pthread_mutex_lock(&handlers_lock);
+	struct event_handler *h = find_event_handler(theAEEventClass, theAEEventID, isSysHandler != 0);
+	if (!h && (h = calloc(1, sizeof *h))) {
+		h->next = event_handlers;
+		event_handlers = h;
+	}
+	if (h) {
+		h->evclass = theAEEventClass;
+		h->evid = theAEEventID;
+		h->system = isSysHandler != 0;
+		h->proc = handler;
+		h->refcon = handlerRefcon;
+		h->removed = 0;
+	}
+	pthread_mutex_unlock(&handlers_lock);
+	return h ? noErr : memFullErr;
+}
+
+AE_EXPORT OSErr AEGetEventHandler(AEEventClass theAEEventClass, AEEventID theAEEventID, AEEventHandlerUPP *handler,
+    SRefCon *handlerRefcon, Boolean isSysHandler)
+{
+	OSErr e = errAEHandlerNotFound;
+	pthread_mutex_lock(&handlers_lock);
+	struct event_handler *h = find_event_handler(theAEEventClass, theAEEventID, isSysHandler != 0);
+	if (h && !h->removed) {
+		if (handler)
+			*handler = h->proc;
+		if (handlerRefcon)
+			*handlerRefcon = h->refcon;
+		e = noErr;
+	}
+	pthread_mutex_unlock(&handlers_lock);
+	return e;
+}
+
+AE_EXPORT OSErr AERemoveEventHandler(AEEventClass theAEEventClass, AEEventID theAEEventID, AEEventHandlerUPP handler,
+    Boolean isSysHandler)
+{
+	(void)handler;	/* Apple's removes whatever is installed */
+	pthread_mutex_lock(&handlers_lock);
+	struct event_handler *h = find_event_handler(theAEEventClass, theAEEventID, isSysHandler != 0);
+	if (h) {
+		h->removed = 1;
+		h->proc = NULL;
+	}
+	pthread_mutex_unlock(&handlers_lock);
+	return h ? noErr : errAEHandlerNotFound;
+}
+
+/* The handler of an event: the application's before the system's, the exact one before the wildcards. */
+static int lookup_event_handler(AEEventClass c, AEEventID i, struct event_handler *found)
+{
+	const AEEventClass cs[4] = { c, c, typeWildCard, typeWildCard };
+	const AEEventID is[4] = { i, typeWildCard, i, typeWildCard };
+	int got = 0;
+	pthread_mutex_lock(&handlers_lock);
+	for (int system = 0; system < 2 && !got; system++)
+		for (int k = 0; k < 4 && !got; k++) {
+			struct event_handler *h = find_event_handler(cs[k], is[k], (Boolean)system);
+			if (h && h->proc) {
+				*found = *h;
+				got = 1;
+			}
+		}
+	pthread_mutex_unlock(&handlers_lock);
+	return got;
+}
+
+/* ---- sending -------------------------------------------------------------------------------------------------------- */
+
+/* Is the target the calling process: its process serial number, {0, kCurrentProcess}, or its process id? */
+static int target_is_self(const struct store *s)
+{
+	long i = key_index(s->attrs, 'addr');
+	if (i < 0)
+		return 0;
+	const struct item *a = &s->attrs->items[i];
+	const struct store *v = a->store;
+	if (a->type == 'psn ' && v && v->size == 8) {
+		uint32_t psn[2];
+		memcpy(psn, v->data, 8);
+		if ((psn[0] == 0 && psn[1] == 2) || (psn[0] == 1 && psn[1] == (uint32_t)getpid()))
+			return 1;
+	} else if (a->type == 'kpid' && v && v->size == 4) {
+		pid_t pid;
+		memcpy(&pid, v->data, 4);
+		if (pid == getpid())
+			return 1;
+	}
+	return 0;
+}
+
+static OSStatus send_remote(struct store *s, DescType type, const struct store *address, AppleEvent *reply, AESendMode mode,
+    long timeOutInTicks);
+
+/* Events to the calling process are handed to its handler at once, on the calling thread. */
+AE_EXPORT OSStatus AESendMessage(const AppleEvent *event_, AppleEvent *reply, AESendMode sendMode, long timeOutInTicks)
+{
+	if (reply)
+		set_null(reply);
+	struct store *s = event(event_);
+	if (!s)
+		return errAEDescNotFound;
+	long to = key_index(s->attrs, 'addr');
+	if (to < 0)
+		return errAEDescNotFound;
+	int self = target_is_self(s);
+	s->timo = (uint32_t)timeOutInTicks;
+	int32_t repq = (sendMode & 2) != 0,	/* kAEQueueReply or kAEWaitReply */ tran = 0;
+	OSErr e = set_attribute(s, 'repq', 'long', &repq, 4);
+	if (e)
+		return e;
+
+	if (!self)
+		return send_remote(s, s->attrs->items[to].type, s->attrs->items[to].store, reply, sendMode, timeOutInTicks);
+	OSStatus err;
+
+	long i = key_index(s->attrs, 'tran');
+	if (i >= 0 && s->attrs->items[i].store && s->attrs->items[i].store->size >= 4)
+		memcpy(&tran, s->attrs->items[i].store->data, 4);
+	AEDesc address = { typeNull, NULL }, answer;
+	AEGetAttributeDesc(event_, 'addr', typeWildCard, &address);
+	e = AECreateAppleEvent('aevt', 'ansr', &address, s->rtid, tran, &answer);
+	AEDisposeDesc(&address);
+	if (e)
+		return e;
+
+	/* an event the process sends itself is a direct call: it says so and comes from {0, kCurrentProcess} */
+	static const uint32_t current[2] = { 0, 2 };
+	s->direct = 1;
+	if ((e = set_attribute(s, 'from', 'psn ', current, 8))) {
+		AEDisposeDesc(&answer);
+		return e;
+	}
+
+	struct event_handler h;
+	err = errAEEventNotHandled;
+	if (lookup_event_handler(s->evclass, s->evid, &h))
+		err = ((AEEventHandlerProcPtr)h.proc)(event_, &answer, h.refcon);
+	if (reply)
+		*reply = answer;
+	else
+		AEDisposeDesc(&answer);
+	return err;
+}
+
+#include "AEMach.inc"
