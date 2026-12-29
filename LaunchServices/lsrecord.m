@@ -74,8 +74,8 @@ static id fail(id self, NSError **error, NSInteger code)
 
 - (NSURL *)executableURL
 {
-	NSString *name = _info[@"CFBundleExecutable"];
-	return name ? [NSURL fileURLWithPath: [@"Contents/MacOS" stringByAppendingPathComponent: name] isDirectory: NO relativeToURL: _URL] : nil;
+	NSString *name = _info[@"CFBundleExecutable"];	/* a bundle that names none: the directory (observed on pearOS with Chess) */
+	return [NSURL fileURLWithPath: name ? [@"Contents/MacOS" stringByAppendingPathComponent: name] : @"Contents/MacOS" isDirectory: !name relativeToURL: _URL];
 }
 
 /* as the database keeps a version: up to three numbers, two at least ("415" is "415.0", "1.2.3.4" is "1.2.3") */
