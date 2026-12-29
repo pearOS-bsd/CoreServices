@@ -8,7 +8,7 @@ repository LaunchServices; the framework that applications link is here.
 | directory | framework (install name of macOS) | state |
 |---|---|---|
 | `FSEvents/` | `CoreServices.framework/Versions/A/Frameworks/FSEvents.framework` | all 22 exports; same output as Apple's client on macOS 26.7.2 (`FSEvents/test/run.sh`, 95 result lines) |
-| `AE/` | `CoreServices.framework/Versions/A/Frameworks/AE.framework` | partial: descriptors, lists, records, coercions, flattened data, printing, Apple Events with their attributes and flattened form, event handlers and delivery to the process itself and to others (macOS's Mach message, ports through `appleeventsd`); 3455 result lines equal to Apple's, each side reads the other's flattened events and messages, sender and receiver work with Apple's (`AE/test/run.sh`); ours to ours also on pearOS. Object accessors, arrays, streams and `AEBuild` are missing; cannot replace Apple's |
+| `AE/` | `CoreServices.framework/Versions/A/Frameworks/AE.framework` | partial: descriptors, lists, records, coercions, flattened data, printing, Apple Events with their attributes and flattened form, event handlers and delivery to the process itself and to others (macOS's Mach message, ports through `appleeventsd`); object specifiers and resolution, AEBuild and AEStream; 3629 result lines equal to Apple's, each side reads the other's flattened events and messages, sender and receiver work with Apple's (`AE/test/run.sh`); ours to ours also on pearOS. Missing: the `@@` forms of AEBuild, `kAEIDoWhose`, interaction and security calls, a privacy check of senders; cannot replace Apple's |
 | `LaunchServices/` | `CoreServices.framework/Versions/A/Frameworks/LaunchServices.framework` | partial: `UTType...`, lookups of applications and handlers, `LSOpen*`, the string constants, `LSASN` and application information, `LSApplicationRecord` basics; each compared with Apple's (`LaunchServices/test/run.sh`). 292 of the 481 exports other system images import. Cannot replace Apple's yet |
 
 The umbrella `CoreServices` and the other sub-frameworks (CarbonCore, DictionaryServices, Metadata, OSServices,
@@ -70,8 +70,10 @@ of one item coerces as that item; a record keeps its items under any type; `true
 
 Not the same as Apple's, on purpose or not yet: `AEPutDesc` past the end and `AEGetNthPtr` below 1 answer an error
 (Apple's crashes or raises); Apple prints a `ushr` number with uninitialised upper bytes (ours prints the number);
-`ucom` 0xffffffffffffffff coerced to `doub`, `sing` or `exte` is not reproduced; factored lists, `AEPutArray` and
-`AEGetArray`, the stream functions, `AEBuild...`, and object accessors are missing; on arm64 `exte` is refused.
+`ucom` 0xffffffffffffffff coerced to `doub`, `sing` or `exte` is not reproduced; factored lists, the `@@` forms
+and the hexadecimal errors past the first of `AEBuild...`, `AEPutArray` of packed, handle and keyed arrays, resolving
+`whose` clauses in the library (`kAEIDoWhose`), idle and interaction calls, checking who sends an event; on arm64 `exte`
+is refused. `AEGetArray` answers `paramErr`, as Apple's does.
 
 Source: our own.
 

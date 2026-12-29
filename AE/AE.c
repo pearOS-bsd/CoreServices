@@ -14,6 +14,7 @@
 #include <stdlib.h>
 #include <time.h>
 #include <string.h>
+#include <stdarg.h>
 #include <unistd.h>
 #include <stdlib.h>
 #include <time.h>
@@ -1372,6 +1373,19 @@ static void add_code(struct buf *b, uint32_t v)
 	put(b, c, strnlen((const char *)c, 4));
 }
 
+static void escape_quotes(struct buf *b, size_t from)
+{
+	for (size_t i = from; i < b->len && !b->failed; i++) {
+		if (b->p[i] != '"')
+			continue;
+		put(b, "", 1);
+		if (b->failed)
+			break;
+		memmove(b->p + i + 1, b->p + i, b->len - 1 - i);
+		b->p[i++] = '\\';
+	}
+}
+
 static OSStatus print(struct buf *b, DescType type, const struct store *s);
 
 /* the attributes that printing an event leaves out */
@@ -1381,6 +1395,24 @@ static int quiet_attribute(AEKeyword k)
 	case 'tran': case 'rtid': case 'addr': case 'optk': case 'timo': case 'inte': case 'esrc': case 'repq': case 'from':
 	case 'frec': case 'tbsc': case 'remo':
 		return 1;
+	}
+	return 0;
+}
+
+/* is the parameter of an event named by the event's 'optk' attribute? */
+static int optional(const struct store *s, AEKeyword key)
+{
+	if (!s->attrs)
+		return 0;
+	for (long i = 0; i < s->attrs->count; i++) {
+		const struct store *l = s->attrs->items[i].store;
+		if (s->attrs->items[i].key != 'optk' || !l || l->shape != LIST)
+			continue;
+		for (long k = 0; k < l->count; k++) {
+			const struct store *v = l->items[k].store;
+			if (v && v->size == 4 && !memcmp(v->data, &key, 4))
+				return 1;
+		}
 	}
 	return 0;
 }
@@ -1396,6 +1428,8 @@ static OSStatus print_record(struct buf *b, const struct store *s)
 			if (p && quiet_attribute(it->key))
 				continue;
 			add(b, any++ ? ", " : "");
+			if (!p && optional(s, it->key))
+				add(b, "~");
 			add(b, p ? "&'" : "'");
 			add_code(b, it->key);
 			add(b, "':");
@@ -1492,7 +1526,11 @@ static OSStatus print(struct buf *b, DescType type, const struct store *s)
 	switch (type) {
 	case 'TEXT':
 		add(b, "\"");
-		put(b, p, n ? strnlen((const char *)p, n) : 0);
+		for (size_t i = 0, len = n ? strnlen((const char *)p, n) : 0; i < len; i++) {
+			if (p[i] == '"')
+				add(b, "\\");
+			put(b, p + i, 1);
+		}
 		add(b, "\"");
 		break;
 	case 'furl':
@@ -1509,7 +1547,9 @@ static OSStatus print(struct buf *b, DescType type, const struct store *s)
 		break;
 	case 'utxt':
 		add(b, "'utxt'(\"");
+		size_t from = b->len;
 		add_string(b, type, p, n);
+		escape_quotes(b, from);
 		add(b, "\")");
 		break;
 	case 'shor': case 'long': case 'comp': case 'ushr': case 'magn': case 'ucom': case 'sing': case 'doub': case 'exte': {
@@ -1982,3 +2022,5 @@ AE_EXPORT OSStatus AESendMessage(const AppleEvent *event_, AppleEvent *reply, AE
 }
 
 #include "AEMach.inc"
+#include "OSL.inc"
+#include "Build.inc"

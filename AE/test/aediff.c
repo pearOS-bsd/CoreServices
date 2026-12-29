@@ -286,6 +286,8 @@ static void containers(void)
 }
 
 #include "events.h"
+#include "objects.h"
+#include "build.h"
 
 int main(int argc, char **argv)
 {
@@ -299,5 +301,7 @@ int main(int argc, char **argv)
 	installed();
 	orders();
 	events();
+	objects();
+	builds();
 	return 0;
 }
