@@ -166,7 +166,7 @@ static void sort(candidates *c, size_t from)
 static void add(candidates *c, uint32_t bundle, const uint8_t *claim)
 {
 	const uint8_t *b = unit(c->db, &c->db->bundles, bundle, B_SIZE);
-	/* never offered: bundles in a temporary directory ("in-temp-dir"); as a handler, bundles that may not be launched ("launch-disabled") */
+	/* never offered: bundles in a temporary directory ("in-temp-dir"); as the one handler or application of something, bundles that may not be launched ("launch-disabled") */
 	if (!b || cs_u32(b + B_CLASS) != CLASS_APPLICATION || (cs_u64(b + B_BUNDLEFLAGS) & (1ull << 47))) return;
 	if (!c->all && (b[B_BUNDLEFLAGS] & 0x80)) return;
 	if (c->n == c->cap) {
@@ -390,6 +390,12 @@ static CFArrayRef copy_identifiers(candidates *c)
 {
 	CFMutableArrayRef a = CFArrayCreateMutable(NULL, 0, &kCFTypeArrayCallBacks);
 	for (size_t i = 0; i < c->n; i++) {
+		/* a launch-disabled application is only named while it can be found (not one of a volume that is not mounted) */
+		if (c->v[i].b[B_BUNDLEFLAGS] & 0x80) {
+			CFURLRef url = copy_bundle_url(c->db, c->v[i].b);
+			if (!url) continue;
+			CFRelease(url);
+		}
 		CFStringRef s = copy_identifier(c->db, &c->v[i]);
 		if (!s) continue;
 		if (!CFArrayContainsValue(a, CFRangeMake(0, CFArrayGetCount(a)), s)) CFArrayAppendValue(a, s);
@@ -453,6 +459,7 @@ EXPORT CFStringRef LSCopyDefaultRoleHandlerForContentType(CFStringRef type, uint
 EXPORT CFArrayRef LSCopyAllRoleHandlersForContentType(CFStringRef type, uint32_t roles)
 {
 	EVALUATE(c);
+	c.all = 1; /* the lists name launch-disabled applications too (last of their group) */
 	if (c.db && type && roles) for_type(&c, type, NULL, roles);
 	return finish(&c, copy_identifiers(&c), NULL);
 }
@@ -470,6 +477,7 @@ EXPORT CFStringRef LSCopyDefaultHandlerForURLScheme(CFStringRef scheme)
 EXPORT CFArrayRef LSCopyAllHandlersForURLScheme(CFStringRef scheme)
 {
 	EVALUATE(c);
+	c.all = 1; /* the lists name launch-disabled applications too (last of their group) */
 	if (c.db && scheme) for_scheme(&c, scheme);
 	return finish(&c, copy_identifiers(&c), NULL);
 }
