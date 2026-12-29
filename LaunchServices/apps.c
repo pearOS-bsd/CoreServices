@@ -234,6 +234,20 @@ static uint32_t preferred(const ls_database *db, int table, CFStringRef key, uin
 	return cs_u32(h.record + 16 + 4 * 5);
 }
 
+/* the default is the newest of the applications with the identifier that won, whatever the rank of its claim (observed: several
+   Xcode of one identifier on the CI runner) */
+static void newest_first(candidates *c)
+{
+	size_t best = 0;
+	for (size_t i = 1; i < c->n; i++)
+		if (cs_u32(c->v[i].b + B_IDENTIFIER) == cs_u32(c->v[0].b + B_IDENTIFIER) && version_compare(c->v[i].b + B_VERSION, c->v[best].b + B_VERSION) > 0)
+			best = i;
+	if (!best) return;
+	candidate x = c->v[best];
+	memmove(c->v + 1, c->v, best * sizeof *c->v);
+	c->v[0] = x;
+}
+
 /* the applications of the chosen identifier go before every claim */
 static void put_preferred(candidates *c, uint32_t identifier)
 {
@@ -338,6 +352,7 @@ static void for_type(candidates *c, CFStringRef uti, CFStringRef extension, uint
 	if (uti) add_type_claims(c, uti, 1);
 	sort(c, direct);
 	unique(c);
+	newest_first(c);
 	if (uti) put_preferred(c, preferred(c->db, LS_B_UTI, uti, roles));
 }
 
@@ -347,6 +362,7 @@ static void for_scheme(candidates *c, CFStringRef scheme)
 	bind(c->db, LS_B_SCHEME, scheme, take_claim, c);
 	sort(c, 0);
 	unique(c);
+	newest_first(c);
 	put_preferred(c, preferred(c->db, LS_B_SCHEME, scheme, LS_ROLES_ALL));
 }
 
