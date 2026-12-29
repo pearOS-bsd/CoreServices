@@ -7,3 +7,9 @@ jobs:
       - uses: actions/checkout@v4
       - name: our FSEvents client against the runner's daemon, output equal to Apple's client
         run: sh FSEvents/test/run.sh out || sh FSEvents/test/run.sh out
+  launchservices:
+    runs-on: macos-26-intel
+    steps:
+      - uses: actions/checkout@v4
+      - name: our UTType C API against the database of the runner's lsd, output equal to Apple's
+        run: sh LaunchServices/test/run.sh out
