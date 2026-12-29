@@ -7,11 +7,11 @@
 #include "csstore.h"
 
 /* the string binding tables a type is found through, in the order of the schema */
-enum { LS_B_UTI, LS_B_EXTENSION, LS_B_OSTYPE, LS_B_MIME, LS_B_PBOARD, LS_B_MODEL, LS_B_BLUETOOTH, LS_B_COUNT };
+enum { LS_B_UTI, LS_B_EXTENSION, LS_B_OSTYPE, LS_B_MIME, LS_B_PBOARD, LS_B_MODEL, LS_B_BLUETOOTH, LS_B_SCHEME, LS_B_BUNDLEID, LS_B_BUNDLENAME, LS_B_COUNT };
 
 typedef struct ls_database {
 	cs_reader store;
-	cs_rtable strings, arrays, lists, types, bundles, plugins, aliases, localized;
+	cs_rtable strings, arrays, lists, types, bundles, plugins, aliases, localized, claims, containers, handlers;
 	cs_rtable binding[LS_B_COUNT];
 	const uint8_t *string_cache;            /* u32 nbuckets, nbuckets x { u32 count, u32 file offset } */
 } ls_database;
@@ -34,5 +34,7 @@ void ls_enumerate_binding(const ls_database *db, int table, CFStringRef key, int
 void ls_enumerate_list(const ls_database *db, uint32_t list, CFStringRef cls, void (*fn)(void *, CFStringRef value), void *ctx);
 const uint8_t *ls_type(const ls_database *db, uint32_t unit);                     /* NULL when unit is no Type record */
 /* the elements of an <array> unit: returns the count, writes at most max */
+/* uti and everything it conforms to, breadth first (uttype.c) */
+CFMutableArrayRef ls_copy_pedigree(const ls_database *db, CFStringRef uti);
 size_t ls_array_values(const ls_database *db, uint32_t array, uint32_t *values, size_t max);
 #endif

@@ -80,7 +80,7 @@ static CFMutableArrayRef copy_parents(const ls_database *db, CFStringRef uti)
 }
 
 /* uti and everything it conforms to, breadth first, each identifier once */
-static CFMutableArrayRef copy_pedigree(const ls_database *db, CFStringRef uti)
+CFMutableArrayRef ls_copy_pedigree(const ls_database *db, CFStringRef uti)
 {
 	CFMutableArrayRef all = CFArrayCreateMutable(NULL, 0, &kCFTypeArrayCallBacks);
 	CFArrayAppendValue(all, uti);
@@ -166,7 +166,7 @@ EXPORT CFArrayRef UTTypeCreateAllIdentifiersForTag(CFStringRef cls, CFStringRef 
 static Boolean conforms_to(const ls_database *db, CFStringRef uti, CFStringRef to)
 {
 	if (same(uti, to)) return true;
-	CFMutableArrayRef all = copy_pedigree(db, uti);
+	CFMutableArrayRef all = ls_copy_pedigree(db, uti);
 	Boolean yes = false;
 	for (CFIndex i = 1; i < CFArrayGetCount(all) && !yes; i++) yes = same(CFArrayGetValueAtIndex(all, i), to);
 	CFRelease(all);
@@ -247,7 +247,7 @@ EXPORT CFArrayRef _UTTypeCopyPedigree(CFStringRef uti)
 		Boolean own = CFStringGetLength(uti) && !looks_like_identifier(uti);
 		return CFArrayCreate(NULL, (const void **)&uti, own ? 1 : 0, &kCFTypeArrayCallBacks);
 	}
-	return copy_pedigree(db, uti);
+	return ls_copy_pedigree(db, uti);
 }
 
 /* ---- tags of a type ---- */

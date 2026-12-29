@@ -19,3 +19,10 @@ sed -n 's/^S(\([A-Za-z0-9_]*\),.*/\1/p' "$H/constants.c" >"$O/constants.txt"
 total=$(wc -l <"$O/apple.txt")
 if diff "$O/apple.txt" "$O/ours.txt" >"$O/diff.txt"; then echo "SAME: $total lines"; else
 	echo "DIFFERENT: $(grep -c '^<' "$O/diff.txt") of $total lines"; head -60 "$O/diff.txt"; exit 1; fi
+# the application lookups
+clang -fobjc-arc -Wall -Werror -o "$O/appdiff" "$H/test/appdiff.m" -framework Foundation
+"$O/appdiff" /System/Library/Frameworks/CoreServices.framework/CoreServices >"$O/apple-apps.txt" 2>"$O/apple-apps.err" || { echo "apple apps: exit $?"; tail -5 "$O/apple-apps.err"; exit 1; }
+"$O/appdiff" "$O/LaunchServices-test.dylib" >"$O/ours-apps.txt" 2>"$O/ours-apps.err" || { echo "ours apps: exit $?"; tail -5 "$O/ours-apps.txt" "$O/ours-apps.err"; exit 1; }
+total=$(wc -l <"$O/apple-apps.txt")
+if diff "$O/apple-apps.txt" "$O/ours-apps.txt" >"$O/diff-apps.txt"; then echo "SAME apps: $total lines"; else
+	echo "DIFFERENT apps: $(grep -c '^<' "$O/diff-apps.txt") of $total lines"; head -60 "$O/diff-apps.txt"; exit 1; fi

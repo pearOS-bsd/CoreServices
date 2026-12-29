@@ -145,7 +145,7 @@ const uint8_t *ls_type(const ls_database *db, uint32_t unit)
 
 int ls_database_load(ls_database *db, const void *bytes, size_t len)
 {
-	static const char *const names[LS_B_COUNT] = { "UTIBinding", "ExtensionBinding", "OSTypeBinding", "MIMEBinding", "NSPasteboardBinding", "DeviceModelCodeBinding", "BluetoothVendorProductIDBinding" };
+	static const char *const names[LS_B_COUNT] = { "UTIBinding", "ExtensionBinding", "OSTypeBinding", "MIMEBinding", "NSPasteboardBinding", "DeviceModelCodeBinding", "BluetoothVendorProductIDBinding", "URLSchemeBinding", "BundleIDBinding", "BundleNameBinding" };
 	if (cs_open(&db->store, bytes, len)) return -1;
 	cs_reader *r = &db->store;
 	db->strings = cs_table_named(r, "<string>");
@@ -156,6 +156,9 @@ int ls_database_load(ls_database *db, const void *bytes, size_t len)
 	db->aliases = cs_table_named(r, "Alias");
 	db->plugins = cs_table_named(r, "Plugin");
 	db->localized = cs_table_named(r, "LocalizedString");
+	db->claims = cs_table_named(r, "Claim");
+	db->containers = cs_table_named(r, "Container");
+	db->handlers = cs_table_named(r, "HandlerPref");
 	for (int i = 0; i < LS_B_COUNT; i++) db->binding[i] = cs_table_named(r, names[i]);
 	db->string_cache = NULL;
 	if (db->strings.extra_len >= 4) {
