@@ -8,7 +8,7 @@ repository LaunchServices; the framework that applications link is here.
 | directory | framework (install name of macOS) | state |
 |---|---|---|
 | `FSEvents/` | `CoreServices.framework/Versions/A/Frameworks/FSEvents.framework` | all 22 exports; same output as Apple's client on macOS 26.7.2 (`FSEvents/test/run.sh`, 95 result lines) |
-| `LaunchServices/` | `CoreServices.framework/Versions/A/Frameworks/LaunchServices.framework` | started: the `UTType...` C API, the 201 `kUT...` constants; same output as Apple's over 42588 lines (`LaunchServices/test/run.sh`, database of the Mac's lsd). The LS functions and classes are not there yet |
+| `LaunchServices/` | `CoreServices.framework/Versions/A/Frameworks/LaunchServices.framework` | partial: the `UTType...` C API and `kUT...` constants (42588 lines equal to Apple's), the lookups of applications and default handlers (467 lines equal), `LSOpen*` (results and received events equal for a probe application); `LaunchServices/test/run.sh`, database of the Mac's lsd. 136 of the 481 exports other system images import. Cannot replace Apple's yet |
 
 The umbrella `CoreServices` and the other sub-frameworks (AE, CarbonCore, DictionaryServices, Metadata, OSServices,
 SearchKit, SharedFileList) are not built yet: a pearOS with the Mac's
@@ -20,6 +20,11 @@ dyld shared cache uses Apple's.  Nothing here is installed in the image yet.
 
 One test line (the accumulated flags of a renamed file) follows the daemon's timing and differs between two runs now
 and then, with Apple's library too; CI runs the comparison a second time before failing.
+
+Before our LaunchServices.framework can replace Apple's: the 345 other imported exports (the private `_LS...` functions, the
+LSASN and application information family, the classes LSApplicationWorkspace, LSBundleRecord, LSApplicationRecord and the rest of
+the 30 imported classes), and the umbrella `CoreServices` (or an install step) that makes programs load it; today the image holds it
+aside in `/usr/local/lib/pear-coreservices` and nothing loads it.
 
 Source: our own.
 
