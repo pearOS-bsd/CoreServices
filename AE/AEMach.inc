@@ -646,6 +646,72 @@ static void release_ool(const mach_msg_header_t *h)
 	}
 }
 
+/*
+ * Event security: an event from a message reaches its handler only if a security handler lets it through (measured on
+ * macOS 26.7.2).  Every handler whose class and id match, wildcards included, is asked: the (*,*) ones first, then
+ * (*,id), (class,*) and (class,id), each group in the order of installation.  One that answers non-zero refuses, and so
+ * does there being none (a command line tool that installs no handler takes no events): errAEPrivilegeError.
+ */
+struct security {
+	struct security *next;
+	AEEventClass evclass;
+	AEEventID evid;
+	AEEventHandlerUPP proc;
+	SRefCon refcon;
+};
+static struct security *securities;
+enum { errAEPrivilegeError = -10004, SECURITY_MAX = 128 };
+
+AE_EXPORT OSErr _AEInstallEventSecurityHandler(AEEventClass theClass, AEEventID theID, AEEventHandlerUPP handler,
+    SRefCon refcon)
+{
+	struct security *s = handler ? calloc(1, sizeof *s) : NULL;
+	if (!s)
+		return handler ? memFullErr : paramErr;
+	*s = (struct security){ NULL, theClass, theID, handler, refcon };
+	pthread_mutex_lock(&handlers_lock);
+	struct security **at = &securities;
+	while (*at)
+		at = &(*at)->next;
+	*at = s;
+	pthread_mutex_unlock(&handlers_lock);
+	return noErr;
+}
+
+static OSErr security_block(const AppleEvent *e, AppleEvent *reply, SRefCon refcon)
+{
+	return ((OSErr (^)(const AppleEvent *, AppleEvent *))refcon)(e, reply);
+}
+
+AE_EXPORT OSErr _AEInstallEventSecurityHandlerBlock(AEEventClass theClass, AEEventID theID, void *unused, void *block)
+{
+	(void)unused;
+	if (!block)
+		return paramErr;
+	return _AEInstallEventSecurityHandler(theClass, theID, (AEEventHandlerUPP)security_block, _Block_copy(block));
+}
+
+static int event_allowed(const struct store *s, const AppleEvent *e, AppleEvent *reply)
+{
+	const AEEventClass classes[4] = { typeWildCard, typeWildCard, s->evclass, s->evclass };
+	const AEEventID ids[4] = { typeWildCard, s->evid, typeWildCard, s->evid };
+	struct security ask[SECURITY_MAX];
+	int n = 0;
+	pthread_mutex_lock(&handlers_lock);
+	for (int k = 0; k < 4; k++) {
+		if ((k == 1 && s->evid == typeWildCard) || (k == 2 && s->evclass == typeWildCard))
+			continue;
+		for (struct security *h = securities; h && n < SECURITY_MAX; h = h->next)
+			if (h->evclass == classes[k] && h->evid == ids[k])
+				ask[n++] = *h;
+	}
+	pthread_mutex_unlock(&handlers_lock);
+	for (int i = 0; i < n; i++)
+		if (((AEEventHandlerProcPtr)ask[i].proc)(e, reply, ask[i].refcon))
+			return 0;
+	return n > 0;
+}
+
 /* Hands the event of a message to its handler and sends the reply if the sender asked for one. */
 AE_EXPORT OSStatus AEProcessMessage(mach_msg_header_t *header)
 {
@@ -666,7 +732,9 @@ AE_EXPORT OSStatus AEProcessMessage(mach_msg_header_t *header)
 		err = make_answer(s, &answer);
 	struct event_handler h;
 	OSStatus result = errAEEventNotHandled;
-	if (!err && lookup_event_handler(s->evclass, s->evid, &h))
+	if (!err && header->msgh_id == 0 && !event_allowed(s, &ev, &answer))
+		result = errAEPrivilegeError;
+	else if (!err && lookup_event_handler(s->evclass, s->evid, &h))
 		result = ((AEEventHandlerProcPtr)h.proc)(&ev, &answer, h.refcon);
 	if (!err && wanted) {
 		if (result && event(&answer) && key_index(event(&answer), 'errn') < 0) {
@@ -675,6 +743,8 @@ AE_EXPORT OSStatus AEProcessMessage(mach_msg_header_t *header)
 		}
 		err = send_message(event(&answer), back, MACH_MSG_TYPE_COPY_SEND, MACH_PORT_NULL, 1, 0);
 	}
+	else if (!err && result == errAEPrivilegeError)
+		err = result;
 	if (back != MACH_PORT_NULL)
 		mach_port_deallocate(mach_task_self(), back);
 	AEDisposeDesc(&answer);

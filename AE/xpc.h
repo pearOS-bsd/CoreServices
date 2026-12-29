@@ -26,6 +26,8 @@ xpc_object_t xpc_array_get_value(xpc_object_t a, size_t index);
 xpc_type_t xpc_get_type(xpc_object_t o);
 void xpc_release(xpc_object_t o);
 
+void *_Block_copy(const void *block);
+
 /* and the Mach calls that tree's <mach/mach.h> leaves out */
 kern_return_t mach_port_allocate(mach_port_t task, unsigned int right, mach_port_t *name);
 kern_return_t mach_port_insert_right(mach_port_t task, mach_port_t name, mach_port_t poly, unsigned int polyPoly);

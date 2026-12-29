@@ -12,6 +12,19 @@
 
 static int done;
 
+/* the SPI that AppKit and HIToolbox use: without a handler macOS refuses every event of another process */
+extern OSErr _AEInstallEventSecurityHandler(AEEventClass, AEEventID, AEEventHandlerUPP, SRefCon);
+extern OSErr _AEInstallEventSecurityHandlerBlock(AEEventClass, AEEventID, void *, void *);
+
+static OSErr secure(const AppleEvent *ev, AppleEvent *reply, SRefCon refcon)
+{
+	DescType id = 0;
+	Size n = 0;
+	AEGetAttributePtr(ev, 'evid', typeType, NULL, &id, 4, &n);
+	printf("security %ld %08x %d\n", (long)refcon, (unsigned)id, reply->dataHandle != NULL);
+	return (long)refcon == 9 ? -1743 : 0;
+}
+
 static void show(const char *what, const AEDesc *d)
 {
 	Handle h = NULL;
@@ -54,6 +67,9 @@ static OSErr handler(const AppleEvent *ev, AppleEvent *reply, SRefCon refcon)
 		AEPutParamPtr(reply, '----', 'long', &v, 4);
 		AEDesc d;
 		if (!AEGetParamDesc(ev, 'echo', '****', &d)) {
+			/* not the nested event: macOS's receiver cannot send a reply that holds one (it retries until
+			 * the timeout, "invalid port right") */
+			AEDeleteItem(&d, 7);
 			AEPutParamDesc(reply, 'echo', &d);
 			AEDisposeDesc(&d);
 		}
@@ -203,6 +219,17 @@ int main(int argc, char **argv)
 	setvbuf(stdout, NULL, _IONBF, 0);
 	alarm(60);
 	if (argc == 3 && !strcmp(argv[1], "receive")) {
+		_AEInstallEventSecurityHandler('TSTc', 'okok', (AEEventHandlerUPP)secure, (SRefCon)1);
+		_AEInstallEventSecurityHandler('TSTc', '****', (AEEventHandlerUPP)secure, (SRefCon)2);
+		_AEInstallEventSecurityHandler('****', 'okok', (AEEventHandlerUPP)secure, (SRefCon)3);
+		_AEInstallEventSecurityHandler('TSTc', 'okok', (AEEventHandlerUPP)secure, (SRefCon)4);
+		_AEInstallEventSecurityHandler('TSTc', 'deny', (AEEventHandlerUPP)secure, (SRefCon)9);
+		_AEInstallEventSecurityHandlerBlock('BLKc', '****', NULL, (void *)^OSErr(const AppleEvent *e, AppleEvent *r) {
+			return secure(e, r, (SRefCon)5);
+		});
+		AEInstallEventHandler('BLKc', 'okok', (AEEventHandlerUPP)handler, (SRefCon)0, false);
+		AEInstallEventHandler('NOsc', 'okok', (AEEventHandlerUPP)handler, (SRefCon)0, false);
+		AEInstallEventHandler('TSTc', 'deny', (AEEventHandlerUPP)handler, (SRefCon)0, false);
 		AEInstallEventHandler('TSTc', 'okok', (AEEventHandlerUPP)handler, (SRefCon)0, false);
 		AEInstallEventHandler('TSTc', 'fail', (AEEventHandlerUPP)handler, (SRefCon)1, false);
 		AEInstallEventHandler('TSTc', 'slow', (AEEventHandlerUPP)handler, (SRefCon)2, false);
@@ -223,6 +250,10 @@ int main(int argc, char **argv)
 		send("noreply", pid, 'TSTc', 'okok', kAENoReply, 600, 0);
 		send("fail", pid, 'TSTc', 'fail', kAEWaitReply, 600, 0);
 		send("unhandled", pid, 'TSTc', 'none', kAEWaitReply, 600, 0);
+		send("denied", pid, 'TSTc', 'deny', kAEWaitReply, 600, 0);
+		send("denied-noreply", pid, 'TSTc', 'deny', kAENoReply, 600, 0);
+		send("block", pid, 'BLKc', 'okok', kAEWaitReply, 600, 0);
+		send("nosecurity", pid, 'NOsc', 'okok', kAEWaitReply, 600, 0);
 		send("big", pid, 'TSTc', 'okok', kAEWaitReply, 600, 200000);
 		send("default-timeout", pid, 'TSTc', 'okok', kAEWaitReply, kAEDefaultTimeout, 0);
 		send("queue", pid, 'TSTc', 'okok', kAEQueueReply, 600, 0);
