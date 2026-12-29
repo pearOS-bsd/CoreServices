@@ -23,6 +23,10 @@ typedef void *AECoercionHandlerUPP, *AEEventHandlerUPP;
 typedef uint32_t AEEventClass, AEEventID;
 typedef AEDesc AEAddressDesc;
 typedef int32_t AESendMode;
+typedef void *OSLAccessorUPP, *OSLCompareUPP, *OSLCountUPP, *OSLDisposeTokenUPP, *OSLGetMarkTokenUPP, *OSLMarkUPP,
+    *OSLAdjustMarksUPP, *OSLGetErrDescUPP;
+typedef OSErr (*OSLAccessorProcPtr)(DescType, const AEDesc *, DescType, DescType, const AEDesc *, AEDesc *, SRefCon);
+typedef OSErr (*OSLDisposeTokenProcPtr)(AEDesc *);
 typedef OSErr (*AEEventHandlerProcPtr)(const AppleEvent *, AppleEvent *, SRefCon);
 typedef OSErr (*AECoerceDescProcPtr)(const AEDesc *, DescType, SRefCon, AEDesc *);
 typedef OSErr (*AECoercePtrProcPtr)(DescType, const void *, Size, DescType, SRefCon, AEDesc *);
@@ -34,7 +38,7 @@ enum {
 };
 enum {
 	typeNull = 'null', typeWildCard = '****', typeBoolean = 'bool', typeSInt16 = 'shor', typeSInt32 = 'long',
-	typeAEList = 'list', typeAERecord = 'reco', typeType = 'type', kAEWaitReply = 3
+	typeAEList = 'list', typeAERecord = 'reco', typeObjectSpecifier = 'obj ', typeType = 'type', kAEWaitReply = 3
 };
 
 /* CarbonCore's Memory Manager */

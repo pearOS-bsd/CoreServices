@@ -1982,3 +1982,4 @@ AE_EXPORT OSStatus AESendMessage(const AppleEvent *event_, AppleEvent *reply, AE
 }
 
 #include "AEMach.inc"
+#include "OSL.inc"
