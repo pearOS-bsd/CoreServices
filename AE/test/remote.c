@@ -13,6 +13,7 @@
 static int done;
 
 /* the SPI that AppKit and HIToolbox use: without a handler macOS refuses every event of another process */
+extern OSStatus aeInstallRunLoopDispatcher(void);
 extern OSErr _AEInstallEventSecurityHandler(AEEventClass, AEEventID, AEEventHandlerUPP, SRefCon);
 extern OSErr _AEInstallEventSecurityHandlerBlock(AEEventClass, AEEventID, void *, void *);
 
@@ -218,7 +219,7 @@ int main(int argc, char **argv)
 {
 	setvbuf(stdout, NULL, _IONBF, 0);
 	alarm(60);
-	if (argc == 3 && !strcmp(argv[1], "receive")) {
+	if (argc == 3 && (!strcmp(argv[1], "receive") || !strcmp(argv[1], "loop"))) {
 		_AEInstallEventSecurityHandler('TSTc', 'okok', (AEEventHandlerUPP)secure, (SRefCon)1);
 		_AEInstallEventSecurityHandler('TSTc', '****', (AEEventHandlerUPP)secure, (SRefCon)2);
 		_AEInstallEventSecurityHandler('****', 'okok', (AEEventHandlerUPP)secure, (SRefCon)3);
@@ -240,12 +241,20 @@ int main(int argc, char **argv)
 		if (f < 0 || write(f, line, n) != n)
 			return 1;
 		close(f);
-		pump(150);
+		if (!strcmp(argv[1], "receive"))
+			pump(150);
+		else if (aeInstallRunLoopDispatcher() || aeInstallRunLoopDispatcher())
+			return 2;
+		else
+			for (int i = 0; !done && i < 3000; i++)
+				CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.01, false);
 		return !done;
 	}
 	if (argc == 3 && !strcmp(argv[1], "send")) {
 		pid_t pid = atoi(argv[2]);
 		AEInstallEventHandler('aevt', 'ansr', (AEEventHandlerUPP)answered, 0, false);
+		if (aeInstallRunLoopDispatcher())	/* takes the queued answer */
+			return 2;
 		send("wait", pid, 'TSTc', 'okok', kAEWaitReply, 600, 0);
 		send("noreply", pid, 'TSTc', 'okok', kAENoReply, 600, 0);
 		send("fail", pid, 'TSTc', 'fail', kAEWaitReply, 600, 0);
