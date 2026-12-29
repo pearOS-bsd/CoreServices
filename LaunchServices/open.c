@@ -11,6 +11,7 @@
 #include <objc/message.h>
 #include <dispatch/dispatch.h>
 #include <dlfcn.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
@@ -18,6 +19,8 @@
 #include <unistd.h>
 
 #define EXPORT __attribute__((visibility("default")))
+/* PEAR_LS_DEBUG: the steps of a launch on stderr */
+#define STEP(...) do { if (getenv("PEAR_LS_DEBUG")) fprintf(stderr, "LS open: " __VA_ARGS__), fputc('\n', stderr); } while (0)
 
 /* libxpc (open header trees do not all have it) */
 typedef void *xpc_t;
@@ -168,7 +171,7 @@ static int send_event(AEDesc_ *event, mach_port_t port)
 	if (port) AEPutAttributePtr(event, 'addr', 'port', &port, sizeof port);
 	int err = 0;
 	for (int i = 0; i < 300; i++) {
-		err = AESendMessage(event, NULL, 1 /* kAENoReply */, -1);
+		err = AESendMessage(event, NULL, 1 /* kAENoReply */, 30 * 60 /* ticks: never wait for ever */);
 		if (err != procNotFound) break;
 		usleep(100000);
 	}
@@ -233,7 +236,9 @@ static OSStatus open_with(CFURLRef app, CFArrayRef items, const options *o, PSN_
 	AE(OSErr, AEDisposeDesc, (AEDesc_ *));
 	AE(OSErr, AEDuplicateDesc, (const AEDesc_ *, AEDesc_ *));
 
+	STEP("%s: looking for a running process", bundle);
 	pid_t pid = o->flags & kLSLaunchNewInstance ? 0 : running_pid(bundle);
+	STEP("running pid %d", (int)pid);
 	if (pid > 0) {
 		if (o->event && AEDuplicateDesc) status = AEDuplicateDesc(o->event, &event) ? kLSUnknownErr : 0;
 		else if (n || !(o->flags & kLSLaunchDontSwitch)) status = make_event(&event, pid, items) ? kLSUnknownErr : 0;
@@ -242,9 +247,11 @@ static OSStatus open_with(CFURLRef app, CFArrayRef items, const options *o, PSN_
 		xpc_t r = lsd_call(120, NULL);
 		uint64_t asn = r ? xpc_dictionary_get_uint64(r, "asn") : 0;
 		if (r) xpc_release(r);
+		STEP("asn %llx, launching", (unsigned long long)asn);
 		CFStringRef job = CFStringCreateWithFormat(NULL, NULL, CFSTR("application.%@.%llu.%llu"), identifier, (unsigned long long)st.st_ino, (unsigned long long)asn);
 		pid = launch(identifier, executable, job, o->environment, o->arguments);
 		CFRelease(job);
+		STEP("launched pid %d", (int)pid);
 		if (pid <= 0) status = kLSUnknownErr;
 		else {
 			/* appleeventsd learns about the process before it checks in: the event waits in the hinted port */
@@ -258,6 +265,7 @@ static OSStatus open_with(CFURLRef app, CFArrayRef items, const options *o, PSN_
 				_AppleEventsHintApp(identifier, name, asn_object, 0x3f3f3f3fu, pid, opts, &port, 0);
 				CFRelease(opts);
 			}
+			STEP("hinted port %u", port);
 			if (asn_object) CFRelease(asn_object);
 			r = lsd_call(600, ^(xpc_t m) {
 				xpc_dictionary_set_uint64(m, "pid", (uint64_t)pid);
@@ -272,10 +280,12 @@ static OSStatus open_with(CFURLRef app, CFArrayRef items, const options *o, PSN_
 				xpc_release(i);
 			});
 			if (r) xpc_release(r);
+			STEP("notified, sending the event");
 			if (o->event && AEDuplicateDesc) { if (!AEDuplicateDesc(o->event, &event)) status = send_event(&event, port); }
 			else if (n) status = make_event(&event, pid, items) ? kLSUnknownErr : send_event(&event, port);
 		}
 	}
+	STEP("status %d", (int)status);
 	if (event.data && AEDisposeDesc) AEDisposeDesc(&event);
 	if (!status && psn) *psn = (PSN_){ 0, 0 };
 	CFRelease(executable);
