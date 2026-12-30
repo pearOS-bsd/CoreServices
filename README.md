@@ -11,8 +11,9 @@ repository LaunchServices; the framework that applications link is here.
 | `AE/` | `CoreServices.framework/Versions/A/Frameworks/AE.framework` | partial: descriptors, lists, records, coercions, flattened data, printing, Apple Events with their attributes and flattened form, event handlers and delivery to the process itself and to others (macOS's Mach message, ports through `appleeventsd`); object specifiers and resolution, AEBuild and AEStream; 3629 result lines equal to Apple's, each side reads the other's flattened events and messages, sender and receiver work with Apple's (`AE/test/run.sh`); ours to ours also on pearOS. Missing: the `@@` forms of AEBuild, `kAEIDoWhose`, interaction calls, the sandbox and entitlement checks of senders; cannot replace Apple's |
 | `LaunchServices/` | `CoreServices.framework/Versions/A/Frameworks/LaunchServices.framework` | partial: `UTType...`, lookups of applications and handlers, `LSOpen*`, the string constants, `LSASN` and application information, `LSApplicationRecord` basics; each compared with Apple's (`LaunchServices/test/run.sh`). 292 of the 481 exports other system images import. Cannot replace Apple's yet |
 | `SharedFileList/` | `CoreServices.framework/Versions/A/Frameworks/SharedFileList.framework` | the `LSSharedFileList` C functions and all exported constants (recent items, sidebar lists, servers, login items through BackgroundTaskManagement); the daemon is `sharedfilelistd` of the repository `d`. Same output as Apple's in all pairs on macOS 26.7.2 (`SharedFileList/test/run.sh`): our framework with Apple's daemon and with ours, Apple's framework with our daemon. Not there: the `SFL...` Objective-C classes apart from the wire classes, icons beyond Icon Services' file icon, alias data, authorization |
+| `Metadata/` | `CoreServices.framework/Versions/A/Frameworks/Metadata.framework` | partial: `MDItem...`, `MDQuery...` (live queries, scopes, sorting, batching) as a client of `mds` (repository `d`) with macOS's protocol, and all 635 exported constants; 405 of the 570 exports other system images import. Same 837 result lines as Apple's on macOS 26.7.2 (`Metadata/test/run.sh`). Cannot replace Apple's yet |
 
-The umbrella `CoreServices` and the other sub-frameworks (CarbonCore, DictionaryServices, Metadata, OSServices,
+The umbrella `CoreServices` and the other sub-frameworks (CarbonCore, DictionaryServices, OSServices,
 SearchKit) are not built yet: a pearOS with the Mac's
 dyld shared cache uses Apple's.  Nothing here is installed in the image yet.
 
@@ -85,6 +86,20 @@ and the hexadecimal errors past the first of `AEBuild...`, `AEPutArray` of packe
 is refused. `AEGetArray` answers `paramErr`, as Apple's does.
 
 Source: our own.
+
+## Metadata
+`Metadata/` talks to `com.apple.metadata.mds` as Apple's framework does (XPC messages with "md03" property lists,
+results on the client's endpoint; `com.apple.metadata.mdwrite` for the date of last use).  The protocol is described in
+`docs/development/MDS.md`.  `mdplist.h` is the codec; `mds` is built with it too.
+
+Tests:
+- `Metadata/test/run.sh OUT` (macOS): one program run with Apple's framework and with ours against Apple's `mds`.
+- `Metadata/test/pearos.sh DIR` (a private pearOS test VM): the same two programs against pearOS's `mds`.  On
+  2026-12-30 both gave the same 837 lines; against the Mac's output only the owner's id, the `/System/Volumes/Data`
+  prefix (the test tree is on its own volume there) and the pixel size of a PNG with wrong checksums differ.
+
+Missing: `MDSchema...`, `MDConfig...`, `MDLabel...`, `MDImporter...`, `MDSimpleQuery...`, `MDPlistBytes...`, part of the
+private `_MDQuery...` and `_MDItem...` functions.
 
 ## Upstream sources (starting point)
 `upstream/` holds unmodified source of other open projects (see [PROVENANCE.md](PROVENANCE.md): origin, commit, licence), taken so that this repository starts from working code instead of from nothing.  Our own work goes beside it, not inside it.
