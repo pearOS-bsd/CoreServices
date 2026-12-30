@@ -196,7 +196,7 @@ static void queries(void) {
 	printf("notes progress %d finish %d update %d\n", notes[0] > 0, notes[1], notes[2]);
 	CFIndex n = MDQueryGetResultCount(q);
 	memset(seen, 0, sizeof seen);
-	write_file("mdd-new.txt", "a new file with a fair number of bytes in it\n", "w");
+	write_file("mdd-new.txt", "a new file with quite a fair number of bytes in it\n", "w");
 	settle(q, n + 1, 0);
 	list("after a new file", q, 0);
 	printf("added%s\n", seen[0]);
