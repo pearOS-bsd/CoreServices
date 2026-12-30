@@ -30,7 +30,8 @@ make_tree() {
 trap clean EXIT
 for who in apple ours; do
 	make_tree
-	"$O/mddiff-$who" "$D" "$H/consts.tsv" >"$O/$who.txt" 2>"$O/$who.err" || { echo "$who: exit $?"; tail -5 "$O/$who.txt" "$O/$who.err"; exit 1; }
+	# the alarm: a server that stops answering must not hang the run without a word
+	perl -e 'alarm 420; exec @ARGV' "$O/mddiff-$who" "$D" "$H/consts.tsv" >"$O/$who.txt" 2>"$O/$who.err" || { echo "$who: exit $?"; tail -5 "$O/$who.txt" "$O/$who.err"; exit 1; }
 done
 if diff "$O/apple.txt" "$O/ours.txt" >"$O/diff.txt"; then echo "SAME: $(wc -l <"$O/apple.txt" | tr -d ' ') lines"; else
 	echo "DIFFERENT: $(grep -c '^<' "$O/diff.txt") of $(wc -l <"$O/apple.txt" | tr -d ' ') lines"; head -${DIFF_LINES:-60} "$O/diff.txt" | cut -c1-300; exit 1; fi

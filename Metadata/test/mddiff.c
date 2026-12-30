@@ -103,7 +103,7 @@ static void note(CFNotificationCenterRef c, void *o, CFNotificationName name, co
 }
 /* run until the query holds `want` results and something has been noted, then a little longer */
 static void settle(MDQueryRef q, CFIndex want, int kind) {
-	for (int i = 0; i < 200 && !(MDQueryGetResultCount(q) == want && (kind < 0 || seen[kind][0])); i++) CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.1, false);
+	for (int i = 0; i < 900 && !(MDQueryGetResultCount(q) == want && (kind < 0 || seen[kind][0])); i++) CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.1, false);
 	CFRunLoopRunInMode(kCFRunLoopDefaultMode, 1.5, false);
 }
 static void write_file(const char *name, const char *data, const char *mode) {
@@ -241,6 +241,17 @@ static void queries(void) {
 	CFRelease(q);
 }
 
+/* up to 30 s until the server has (or no longer has) the attribute */
+static void present(MDItemRef w, CFStringRef name, int want) {
+	for (int i = 0; i < 100; i++) {
+		CFTypeRef v = MDItemCopyAttribute(w, name);
+		int have = v != NULL;
+		if (v) CFRelease(v);
+		if (have == want) return;
+		usleep(300000);
+	}
+}
+
 static void items(void) {
 	const char *files[] = { "mdd-a.txt", "mdd-b.txt", "mdd c.png", "mdd-folder", "mdd-link", "Mdd Éa.txt", "missing", NULL };
 	CFArrayRef attrs = ARR(kMDItemFSName, kMDItemDisplayName, kMDItemPath, kMDItemFSSize, kMDItemContentType, kMDItemContentTypeTree, kMDItemKind, kMDItemFSInvisible, kMDItemFSIsExtensionHidden, kMDItemFSNodeCount, kMDItemContentModificationDate, kMDItemFSOwnerUserID, kMDItemPixelWidth, kMDItemPixelHeight, CFSTR("kMDItemNope"));
@@ -276,6 +287,8 @@ static void items(void) {
 	printf("set several %d\n", MDItemSetAttributes(w, CFDictionaryCreate(NULL, k, vals, 2, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks)));
 	printf("set nothing %d\n", MDItemSetAttribute(w, CFSTR("kMDItemFinderComment"), NULL));
 	sleep(3);
+	present(w, kMDItemKeywords, 1);	/* a slow or loaded server takes longer to read the attributes again */
+	present(w, kMDItemStarRating, 1);
 	show("comment", MDItemCopyAttribute(w, CFSTR("kMDItemFinderComment")));
 	show("keywords", MDItemCopyAttribute(w, kMDItemKeywords));
 	show("rating", MDItemCopyAttribute(w, kMDItemStarRating));
@@ -290,11 +303,13 @@ static void items(void) {
 	{ MDQueryRef q = make("kMDItemFinderComment == 'a comm*'", NULL, NULL); MDQueryExecute(q, kMDQuerySynchronous); list("by comment", q, 1); CFRelease(q); }
 	printf("remove %d\n", MDItemRemoveAttribute(w, kMDItemKeywords));
 	sleep(2);
+	present(w, kMDItemKeywords, 0);
 	show("keywords", MDItemCopyAttribute(w, kMDItemKeywords));
 	printf("xattr gone %d\n", getxattr(p, x[1], NULL, 0, 0, 0) < 0);
 }
 
 int main(int argc, char **argv) {
+	setvbuf(stdout, NULL, _IOLBF, 0);	/* what was done is seen when the run is stopped */
 	if (argc < 3) return 2;
 	dir = argv[1];
 	setvbuf(stdout, NULL, _IOLBF, 0);

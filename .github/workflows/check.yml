@@ -29,6 +29,7 @@ jobs:
         run: D=$PWD/../d/darwin/sharedfilelistd sh SharedFileList/test/run.sh $PWD/out
   metadata:
     runs-on: macos-26-intel
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
       - name: turn Spotlight on (the runners have it off)
