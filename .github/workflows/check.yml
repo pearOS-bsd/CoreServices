@@ -27,3 +27,11 @@ jobs:
         run: git clone --depth 1 --branch "${GITHUB_HEAD_REF:-$GITHUB_REF_NAME}" https://github.com/pearOS-bsd/d ../d || git clone --depth 1 https://github.com/pearOS-bsd/d ../d
       - name: our SharedFileList and sharedfilelistd, output equal to Apple's in every pair the runner allows
         run: D=$PWD/../d/darwin/sharedfilelistd sh SharedFileList/test/run.sh $PWD/out
+  metadata:
+    runs-on: macos-26-intel
+    steps:
+      - uses: actions/checkout@v4
+      - name: turn Spotlight on (the runners have it off)
+        run: sudo mdutil -a -i on && sleep 30 && mdutil -a -s
+      - name: our Metadata client against the runner's mds, output equal to Apple's client
+        run: sh Metadata/test/run.sh out || sh Metadata/test/run.sh out
