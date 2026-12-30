@@ -212,7 +212,7 @@ static void queries(void) {
 	MDQueryEnableUpdates(q);
 	settle(q, n + 2, 0);
 	list("enabled", q, 0);
-	printf("added%s\n", seen[0]);
+	printf("added the file written meanwhile %d\n", strstr(seen[0], "mdd-off.txt") != NULL);
 	memset(seen, 0, sizeof seen);
 	remove_file("mdd-new.txt");
 	remove_file("mdd-off.txt");
